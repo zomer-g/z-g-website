@@ -26,7 +26,8 @@ import JSZip from "jszip";
 // claim about themselves: sizes are counted while decompressing.
 export const ZIP_MAX_ENTRIES = 10_000;
 export const ZIP_MAX_ENTRY_BYTES = 100 * 1024 * 1024;
-export const ZIP_MAX_TOTAL_BYTES = 1024 * 1024 * 1024;
+// The server runs with a 256MB heap, so everything inflated must fit well under it.
+export const ZIP_MAX_TOTAL_BYTES = 150 * 1024 * 1024;
 
 const declaredSize = (f: JSZip.JSZipObject): number =>
   (f as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize ?? 0;
@@ -288,7 +289,10 @@ function detectAttachment(
   return { filename: null, textRemainder: body };
 }
 
-export async function parseWhatsappZip(buffer: Buffer): Promise<ParsedChat> {
+export async function parseWhatsappZip(
+  buffer: Buffer,
+  opts: { skipMedia?: boolean } = {},
+): Promise<ParsedChat> {
   const zip = await JSZip.loadAsync(buffer);
   assertZipWithinLimits(zip);
   const budget = { left: ZIP_MAX_TOTAL_BYTES };
@@ -354,6 +358,11 @@ export async function parseWhatsappZip(buffer: Buffer): Promise<ParsedChat> {
     if (entry.dir) continue;
     if (entry === txtEntry) continue;
     const filename = name.split(/[\\/]/).pop() ?? name;
+    if (opts.skipMedia) {
+      // Callers that only need the messages (timeline import) never inflate media.
+      mediaFilenames.add(filename);
+      continue;
+    }
     // readEntryCapped returns a fresh ArrayBuffer-backed array, the strict
     // `Uint8Array<ArrayBuffer>` Prisma's Bytes input requires.
     const data = await readEntryCapped(entry, budget);

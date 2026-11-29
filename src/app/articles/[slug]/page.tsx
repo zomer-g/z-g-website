@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { ChevronLeft, Calendar, User, ArrowLeft } from "lucide-react";
 import PublicLayout from "@/components/layout/public-layout";
 import { Container } from "@/components/ui/container";
@@ -50,27 +51,26 @@ const HEADER_GRADIENTS: Record<string, string> = {
 
 /* ─── Fetch article from DB ─── */
 
-async function getArticle(slug: string) {
-  try {
-    const post = await prisma.post.findUnique({
-      where: { slug },
-      include: {
-        author: {
-          select: { name: true },
-        },
+// A DB error is thrown on (to the error boundary, a 5xx) instead of becoming
+// a 404: a 404 during an outage tells search engines the article is gone.
+// cache() so generateMetadata and the page share one query per request.
+const getArticle = cache(async (slug: string) => {
+  const post = await prisma.post.findUnique({
+    where: { slug },
+    include: {
+      author: {
+        select: { name: true },
       },
-    });
+    },
+  });
 
-    if (!post) return null;
-    // Drafts are visible to admins only — that is what the editor's preview
-    // iframe loads. Everyone else gets the 404.
-    if (post.status !== "PUBLISHED" && !(await isAdminViewer())) return null;
+  if (!post) return null;
+  // Drafts are visible to admins only — that is what the editor's preview
+  // iframe loads. Everyone else gets the 404.
+  if (post.status !== "PUBLISHED" && !(await isAdminViewer())) return null;
 
-    return post;
-  } catch {
-    return null;
-  }
-}
+  return post;
+});
 
 /* ─── Fetch related articles ─── */
 

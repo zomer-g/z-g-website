@@ -3,6 +3,16 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getClientIp, rateLimit } from "@/lib/rate-limit";
 
+// Same source of truth as the session role in src/lib/auth.ts. Read per call
+// so a changed ADMIN_EMAILS applies without relying on module load order.
+function isAdminEmail(email: string): boolean {
+  return (process.env.ADMIN_EMAILS ?? "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean)
+    .includes(email.toLowerCase());
+}
+
 /**
  * Bearer-key auth for the write API (/api/v1).
  *
@@ -101,6 +111,20 @@ export async function requireAnyApiKeyScope(
   if (!row || row.revokedAt || (row.expiresAt && row.expiresAt <= now)) {
     const limited = rateLimit(`api-key-fail:${ip}`, { limit: 10, windowMs: 60_000 });
     return { ok: false, response: limited ?? unauthorized() };
+  }
+
+  // A key acts with its creator's authority, so it stops working once the
+  // creator is no longer an admin: the same check a session gets on every
+  // request (ADMIN_EMAILS), instead of living on for up to a year.
+  const owner = row.createdBy
+    ? await prisma.user.findUnique({ where: { id: row.createdBy }, select: { email: true } })
+    : null;
+  if (!owner?.email || !isAdminEmail(owner.email)) {
+    console.warn(`[api-keys] key ${row.prefix} refused: creator is no longer an admin`);
+    return {
+      ok: false,
+      response: NextResponse.json({ error: "key owner is no longer an admin" }, { status: 403 }),
+    };
   }
 
   if (scopes.length === 0 || !scopes.some((scope) => row.scopes.includes(scope))) {

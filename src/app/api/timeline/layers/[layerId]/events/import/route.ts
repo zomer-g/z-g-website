@@ -20,7 +20,10 @@ import { prisma } from "@/lib/prisma";
 import { requireAdminOnly } from "@/lib/timeline-auth";
 import { readCappedBody } from "@/lib/request-body";
 
-const MAX_IMPORT_BYTES = 300 * 1024 * 1024;
+// Text formats are decoded into one string and parsed whole, so they get a
+// tight cap; a WhatsApp ZIP is parsed without inflating its media.
+const MAX_IMPORT_BYTES = 80 * 1024 * 1024;
+const MAX_TEXT_IMPORT_BYTES = 20 * 1024 * 1024;
 import {
   parseCsv,
   parseJsonArray,
@@ -84,6 +87,17 @@ export async function POST(
       );
     }
     const buf = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    // xlsx files are zips too and get parsed whole, so only a WhatsApp ZIP
+    // (media skipped) may use the larger cap.
+    if (
+      buf.byteLength > MAX_TEXT_IMPORT_BYTES &&
+      !(kind === "zip" && (await isWhatsappZipShape(buf)))
+    ) {
+      return NextResponse.json(
+        { error: `הקובץ גדול מדי (מקסימום ${MAX_TEXT_IMPORT_BYTES / 1024 / 1024}MB)` },
+        { status: 413 },
+      );
+    }
     if (kind === "json") {
       result = parseJsonArray(JSON.parse(buf.toString("utf8")));
     } else if (kind === "csv") {

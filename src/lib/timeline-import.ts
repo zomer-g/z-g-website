@@ -384,7 +384,7 @@ export async function parseWhatsappZipForTimeline(
 ): Promise<ImportResult> {
   // Heuristic — if the archive doesn't look like a WhatsApp export, the
   // existing parser throws and we surface that error to the caller.
-  const parsed = await parseWhatsappZip(buffer);
+  const parsed = await parseWhatsappZip(buffer, { skipMedia: true });
   const events: ImportEvent[] = parsed.messages
     .filter((m) => !m.isSystem)
     .map((m) => ({

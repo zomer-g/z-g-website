@@ -1,3 +1,4 @@
+import { withStaleOnError } from "@/lib/stale-response";
 import { NextRequest, NextResponse } from "next/server";
 import { getPageContent } from "@/lib/content";
 import type { ComptrollerReportsPageContent } from "@/types/content";
@@ -125,7 +126,7 @@ function normalizeRanks(ranks: (number | undefined)[]): (number | undefined)[] {
   return ranks.map((r) => (r == null ? undefined : Math.max(1, Math.round((r / max) * 100))));
 }
 
-export async function GET(req: NextRequest) {
+async function getFresh(req: NextRequest) {
   // Every distinct filter combination is a fresh cache key, so varying the
   // params forces unbounded TAG-IT query storms. Throttle per IP first.
   const { rateLimit, getClientIp } = await import("@/lib/rate-limit");
@@ -234,3 +235,6 @@ export async function GET(req: NextRequest) {
     { headers: { "Cache-Control": "private, no-store" } },
   );
 }
+
+// Serve the last good page for the same query when TAG-IT is down.
+export const GET = withStaleOnError("comptroller-documents", getFresh);

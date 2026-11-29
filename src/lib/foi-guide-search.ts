@@ -3,6 +3,7 @@
 // chapter URL + case-law citations alongside every hit so the MCP can hand
 // them to the caller verbatim.
 
+import { guardedScan, scanKey } from "@/lib/semantic-scan-guard";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { embedQuery, EMBED_DIMS, OpenAIEmbeddingsError } from "@/lib/openai-embeddings";
@@ -49,6 +50,17 @@ function normalizeHebrew(s: string): string {
 }
 
 async function semanticSearch(
+  queryVector: number[],
+  topK: number,
+): Promise<ChunkHit[]> {
+  const hits = await guardedScan(
+    scanKey("foi-guide", queryVector, topK),
+    () => scanAllChunks(queryVector, topK),
+  );
+  return hits.map((h) => ({ ...h }));
+}
+
+async function scanAllChunks(
   queryVector: number[],
   topK: number,
 ): Promise<ChunkHit[]> {

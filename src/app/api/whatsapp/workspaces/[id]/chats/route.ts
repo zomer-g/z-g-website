@@ -15,7 +15,9 @@ import { parseWhatsappZip } from "@/lib/whatsapp-zip";
 
 // Hard upper bound. WhatsApp typically caps a single chat export at
 // ~100MB but exporters can produce larger archives.
-const MAX_UPLOAD_BYTES = 300 * 1024 * 1024;
+// The server has a 256MB heap and the upload is held in memory several times
+// (form data, buffer, inflated entries), so this has to stay well below it.
+const MAX_UPLOAD_BYTES = 80 * 1024 * 1024;
 
 // Increase the body-size limit explicitly so Next doesn't truncate a
 // big multipart upload before our handler runs.
@@ -44,6 +46,15 @@ export async function POST(
     select: { id: true },
   });
   if (!ws) return NextResponse.json({ error: "לא נמצא" }, { status: 404 });
+
+  // Refuse before req.formData() buffers the whole body.
+  const declared = Number(req.headers.get("content-length") ?? 0);
+  if (declared > MAX_UPLOAD_BYTES + 1024 * 1024) {
+    return NextResponse.json(
+      { error: `הקובץ גדול מהמותר (${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB)` },
+      { status: 413 },
+    );
+  }
 
   let form: FormData;
   try {

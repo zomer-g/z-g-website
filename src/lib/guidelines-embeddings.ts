@@ -1,3 +1,4 @@
+import { guardedScan, scanKey } from "@/lib/semantic-scan-guard";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { EMBED_DIMS } from "@/lib/openai-embeddings";
@@ -52,6 +53,18 @@ export async function semanticChunkSearch(
   queryVector: number[],
   topK: number,
   minScore = SEMANTIC_MIN_SCORE,
+): Promise<ChunkHit[]> {
+  const hits = await guardedScan(
+    scanKey("guidelines", queryVector, topK, minScore),
+    () => scanAllChunks(queryVector, topK, minScore),
+  );
+  return hits.map((h) => ({ ...h }));
+}
+
+async function scanAllChunks(
+  queryVector: number[],
+  topK: number,
+  minScore: number,
 ): Promise<ChunkHit[]> {
   const qLen = Math.sqrt(queryVector.reduce((s, v) => s + v * v, 0));
   if (qLen === 0) return [];

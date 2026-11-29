@@ -19,6 +19,10 @@ import {
 import type { ComptrollerReport } from "@/types/comptroller-report";
 import type { FilterExpression } from "@/types/ruling-filter";
 
+// Without a timeout, a TAG-IT that accepts the connection but never answers
+// holds the visitor for ~300s (undici's default) before any fallback runs.
+const UPSTREAM_TIMEOUT_MS = 20_000;
+
 export const COMPTROLLER_SCOPE = 13;
 
 // First matching (present, non-empty) path wins. Paths are dotted and resolved
@@ -233,7 +237,7 @@ export async function fetchComptrollerPage(
     textQuery: opts.textQuery,
     filterJson: opts.filterJson,
     sortKey: opts.sortKey,
-    signal: opts.signal,
+    signal: opts.signal ?? AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
   });
   if (!res) return null;
   const items = res.items.map(mapComptrollerDoc);
@@ -257,7 +261,7 @@ export async function fetchComptrollerById(
     page: 1,
     size: 1,
     filterJson: JSON.stringify({ field: "meta.id", op: "eq", value: id }),
-    signal,
+    signal: signal ?? AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
   });
   if (!res || res.items.length === 0) return null;
   return mapComptrollerDoc(res.items[0]);

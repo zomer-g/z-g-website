@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { upstreamFileResponse } from "@/lib/upstream-file";
+import { rateLimit, getClientIp } from "@/lib/rate-limit";
 
 const UPSTREAM_BASE = process.env.TAGIT_API_URL || "https://tag-it.biz";
 
@@ -21,6 +22,11 @@ export async function GET(
   if (!apiKey) {
     return NextResponse.json({ error: "API not configured" }, { status: 503 });
   }
+
+  // Shared across the three TAG-IT file proxies: a visitor opens a few PDFs a
+  // minute, a scraper walking id=1..N opens hundreds.
+  const limited = rateLimit(`tagit-file:${getClientIp(req)}`, { limit: 30, windowMs: 60_000 });
+  if (limited) return limited;
 
   const { id: idStr } = await params;
   const id = Number(idStr);

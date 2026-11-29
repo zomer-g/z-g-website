@@ -26,6 +26,10 @@ import {
 import type { MmmDoc } from "@/types/mmm-doc";
 import type { FilterExpression } from "@/types/ruling-filter";
 
+// Without a timeout, a TAG-IT that accepts the connection but never answers
+// holds the visitor for ~300s (undici's default) before any fallback runs.
+const UPSTREAM_TIMEOUT_MS = 20_000;
+
 export const MMM_SCOPE = 14;
 
 // First matching (present, non-empty) path wins. Paths are dotted and resolved
@@ -253,7 +257,7 @@ export async function fetchMmmPage(
     textQuery: opts.textQuery,
     filterJson: opts.filterJson,
     sortKey: opts.sortKey,
-    signal: opts.signal,
+    signal: opts.signal ?? AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
   });
   if (!res) return null;
   const items = res.items.map(mapMmmDoc);
@@ -277,7 +281,7 @@ export async function fetchMmmById(
     page: 1,
     size: 1,
     filterJson: JSON.stringify({ field: "meta.id", op: "eq", value: id }),
-    signal,
+    signal: signal ?? AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
   });
   if (!res || res.items.length === 0) return null;
   return mapMmmDoc(res.items[0]);

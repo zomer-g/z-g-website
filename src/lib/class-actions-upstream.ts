@@ -5,6 +5,9 @@ import type {
 
 const UPSTREAM = "https://tag-it.biz/api/public/class-action/documents";
 const PAGE_SIZE = 500;
+// Without a timeout, a TAG-IT that accepts the connection but never answers
+// holds the visitor for ~300s (undici's default) before any fallback runs.
+const UPSTREAM_TIMEOUT_MS = 20_000;
 // Concurrency for the bulk fetch. Kept low (2) so we never hold more than a
 // couple of large page responses in memory at once — the fetch happens at
 // most once per TTL, so the marginally slower refresh doesn't affect cached
@@ -40,7 +43,7 @@ export async function fetchAllUpstreamClassActions(
     const res = await fetch(buildUrl(skip), {
       headers: { "X-API-Key": apiKey, Accept: "application/json" },
       cache: "no-store",
-      signal: opts.signal,
+      signal: opts.signal ?? AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
     if (!res.ok) return null;
     return (await res.json()) as UpstreamListResponse;

@@ -22,14 +22,12 @@ export const dynamic = "force-dynamic";
 
 /* ─── Fetch Service ─── */
 
+// A DB error is thrown on (to the error boundary, a 5xx) instead of becoming
+// a 404 that tells search engines the page is gone.
 async function getService(slug: string) {
-  try {
-    return await prisma.service.findUnique({
-      where: { slug },
-    });
-  } catch {
-    return null;
-  }
+  return prisma.service.findUnique({
+    where: { slug },
+  });
 }
 
 /* ─── Fetch Related Services ─── */
