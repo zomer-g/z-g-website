@@ -1,6 +1,6 @@
 /**
- * Conditional-arrangements sync runner — for a dev machine or the ca-sync
- * GitHub Action, NEVER the Render web process.
+ * Conditional-arrangements sync runner — for a dev machine or the ca-sync job
+ * of scripts/xhostd-sync-scheduler.ts, NEVER the web process.
  *
  * WHY OUT-OF-PROCESS: streaming the police R2 CSV (~255 MB) needs ~200 MB RSS
  * on its own; on 2026-07-17 the in-process weekly re-sync OOM-crashed the

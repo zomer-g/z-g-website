@@ -11,16 +11,28 @@
 //                            (Data Security) Regulations keep access logs for
 //                            24 months, so never shorten this.
 //   Session (NextAuth)       expired sessions
+//   Submission               contact submissions older than 24 months
+//                            (createdAt; finding N5, owner-approved)
+//   access_logs              rows older than 24 months (createdAt), the
+//                            regulations' retention for access logs. Cut off a
+//                            day past 24 months so app/DB clock skew can never
+//                            hit the append-only trigger, which refuses to
+//                            delete younger rows (and would fail the step).
 //
 // Run: npx tsx scripts/db-retention-cleanup.ts
 
 import "dotenv/config";
 import { prisma } from "../src/lib/prisma";
+import { ACCESS_LOG_RETENTION_MONTHS } from "../src/lib/access-log";
 
 function monthsAgo(months: number, from = new Date()): Date {
   const d = new Date(from);
   d.setUTCMonth(d.getUTCMonth() - months);
   return d;
+}
+
+function daysBefore(d: Date, days: number): Date {
+  return new Date(d.getTime() - days * 24 * 60 * 60 * 1000);
 }
 
 async function main() {
@@ -32,6 +44,11 @@ async function main() {
     ["mcp_usage (> 12 months)", () => prisma.mcpUsage.deleteMany({ where: { createdAt: { lt: monthsAgo(12, now) } } })],
     ["api_key_logs (> 24 months)", () => prisma.apiKeyLog.deleteMany({ where: { createdAt: { lt: monthsAgo(24, now) } } })],
     ["sessions (expired)", () => prisma.session.deleteMany({ where: { expires: { lt: now } } })],
+    ["submissions (> 24 months)", () => prisma.submission.deleteMany({ where: { createdAt: { lt: monthsAgo(24, now) } } })],
+    [
+      `access_logs (> ${ACCESS_LOG_RETENTION_MONTHS} months)`,
+      () => prisma.accessLog.deleteMany({ where: { createdAt: { lt: daysBefore(monthsAgo(ACCESS_LOG_RETENTION_MONTHS, now), 1) } } }),
+    ],
   ];
 
   // Each step on its own: one failing table doesn't stop the others.

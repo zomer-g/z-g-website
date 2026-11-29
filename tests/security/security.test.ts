@@ -954,3 +954,275 @@ test("#11c secretMatches: unset or empty never matches, equal strings do", async
   assert.equal(secretMatches("abc", "abcd"), false);
   assert.equal(secretMatches("s3cret", "s3cret"), true);
 });
+
+// ============================================================================
+// #12 — N2: the shared TAG-IT PDF proxy serves only scopes the site shows
+// ============================================================================
+// Stub TAG-IT: `/file` answers a tiny PDF; the scope-filtered list query
+// (meta.id eq) answers the doc only for the scopes in `listHits`, or throws
+// when `listDown` is set. Records every URL so a test can prove the file was
+// never fetched for a refused id.
+async function withTagitStub<T>(
+  opts: { listHits?: number[]; listDown?: boolean },
+  fn: (urls: string[]) => Promise<T>,
+): Promise<T> {
+  const realFetch = globalThis.fetch;
+  const urls: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = input instanceof Request ? input.url : String(input);
+    urls.push(url);
+    if (url.includes("/file")) {
+      return new Response(new TextEncoder().encode("%PDF-1.4 test"), { status: 200 });
+    }
+    if (opts.listDown) throw new Error("TAG-IT down in test");
+    const u = new URL(url);
+    const scope = Number(u.searchParams.get("scope"));
+    const id = JSON.parse(u.searchParams.get("filter") || "{}").value;
+    const items = opts.listHits?.includes(scope) ? [{ id, meta: {} }] : [];
+    return new Response(JSON.stringify({ items, total: items.length, page: 1, size: 1 }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }) as typeof fetch;
+  process.env.RULINGS_API_KEY = "test-rulings-key";
+  try {
+    const { resetFileScopesCache } = await import("@/lib/tagit-file-scopes");
+    resetFileScopesCache();
+    return await fn(urls);
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env.RULINGS_API_KEY;
+  }
+}
+
+const fileReq = (id: number, ip: string) =>
+  jsonReq(`https://z-g.co.il/api/rulings/documents/${id}/file`, { headers: { "x-forwarded-for": ip } });
+
+test("#12a rulings file: a doc mirrored in a shown scope is served as a PDF", async () => {
+  state.impl = { tagitDoc: { findFirst: async () => ({ scopeId: 4 }) } };
+  await withTagitStub({}, async (urls) => {
+    const { GET } = await import("@/app/api/rulings/documents/[id]/file/route");
+    const res = await GET(fileReq(1001, "203.0.113.120"), ctx("1001"));
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("content-type"), "application/pdf");
+    const where = lastCall("tagitDoc", "findFirst")!.args[0].where;
+    assert.equal(where.docId, 1001);
+    for (const s of [4, 6, 1, 13, 14]) assert.ok(where.scopeId.in.includes(s), `scope ${s} allowed`);
+    assert.ok(!where.scopeId.in.includes(2), "a scope no page shows is not in the allowed list");
+    assert.ok(urls.some((u) => u.endsWith("/rulings/documents/1001/file")));
+  });
+});
+
+test("#12b rulings file: a doc from a scope the site doesn't show is 404 and never fetched", async () => {
+  state.impl = { tagitDoc: { findFirst: async () => null } };
+  await withTagitStub({ listHits: [] }, async (urls) => {
+    const { GET } = await import("@/app/api/rulings/documents/[id]/file/route");
+    const res = await GET(fileReq(2002, "203.0.113.121"), ctx("2002"));
+    assert.equal(res.status, 404);
+    assert.ok(!urls.some((u) => u.includes("/file")), "the file must not be fetched");
+    // The unmirrored scopes were asked upstream with a scope filter.
+    assert.ok(urls.some((u) => u.includes("scope=14")));
+  });
+});
+
+test("#12c rulings file: unmirrored allowed scope (14) is confirmed upstream and served", async () => {
+  state.impl = { tagitDoc: { findFirst: async () => null } };
+  await withTagitStub({ listHits: [14] }, async () => {
+    const { GET } = await import("@/app/api/rulings/documents/[id]/file/route");
+    const res = await GET(fileReq(3003, "203.0.113.122"), ctx("3003"));
+    assert.equal(res.status, 200);
+  });
+});
+
+test("#12d rulings file: a DB error falls back to the scope-filtered upstream check", async () => {
+  state.impl = {
+    tagitDoc: {
+      findFirst: async () => {
+        throw new Error("db down");
+      },
+    },
+  };
+  await withTagitStub({ listHits: [4] }, async () => {
+    const { GET } = await import("@/app/api/rulings/documents/[id]/file/route");
+    const res = await GET(fileReq(4004, "203.0.113.123"), ctx("4004"));
+    assert.equal(res.status, 200, "doc confirmed in scope 4 upstream");
+  });
+  await withTagitStub({ listHits: [] }, async (urls) => {
+    const { GET } = await import("@/app/api/rulings/documents/[id]/file/route");
+    const res = await GET(fileReq(4005, "203.0.113.123"), ctx("4005"));
+    assert.equal(res.status, 404, "DB down + upstream says no → still 404");
+    assert.ok(!urls.some((u) => u.includes("/file")));
+  });
+});
+
+test("#12e rulings file: DB and upstream both failing is 503, not the file", async () => {
+  state.impl = {
+    tagitDoc: {
+      findFirst: async () => {
+        throw new Error("db down");
+      },
+    },
+  };
+  await withTagitStub({ listDown: true }, async (urls) => {
+    const { GET } = await import("@/app/api/rulings/documents/[id]/file/route");
+    const res = await GET(fileReq(5005, "203.0.113.124"), ctx("5005"));
+    assert.equal(res.status, 503);
+    assert.ok(!urls.some((u) => u.includes("/file")), "the file must not be fetched");
+  });
+});
+
+test("#12f rulings file: an ADMIN may open a doc outside the shown scopes; GUEST may not", async () => {
+  state.impl = { tagitDoc: { findFirst: async () => null } };
+  await withTagitStub({ listHits: [] }, async () => {
+    const { GET } = await import("@/app/api/rulings/documents/[id]/file/route");
+    state.session = GUEST;
+    let res = await GET(fileReq(6006, "203.0.113.125"), ctx("6006"));
+    assert.equal(res.status, 404);
+    state.session = ADMIN;
+    res = await GET(fileReq(6006, "203.0.113.125"), ctx("6006"));
+    assert.equal(res.status, 200);
+  });
+});
+
+// ============================================================================
+// #13 — M6: cross-process lease for the TAG-IT mirror walk
+// ============================================================================
+// An in-memory stand-in for tagit_sync_state.sync_lease_until that answers the
+// lease SQL the way Postgres would (conditional UPDATE … RETURNING; guarded
+// heartbeat/release on the exact token). It checks the code's control flow and
+// the SQL's guard clauses; the SQL itself is not run against a real Postgres.
+function installLeaseDb(initial: Record<number, number | null> = {}) {
+  const leases = new Map<number, number | null>(Object.entries(initial).map(([k, v]) => [Number(k), v]));
+  const sqls: string[] = [];
+  const LEASE_MS = 30 * 60_000;
+  let last = 0;
+  const tok = (v: number) => String(v);
+  state.impl.$executeRawUnsafe = {
+    "": (sql: string, scope: number, token?: string) => {
+      sqls.push(sql);
+      if (/^\s*INSERT INTO tagit_sync_state/.test(sql)) {
+        if (!leases.has(scope)) leases.set(scope, null);
+        return 1;
+      }
+      if (/SET sync_lease_until = NULL/.test(sql)) {
+        assert.match(sql, /sync_lease_until::text = \$2/, "release must be guarded by our token");
+        const cur = leases.get(scope);
+        if (cur != null && tok(cur) === token) {
+          leases.set(scope, null);
+          return 1;
+        }
+        return 0;
+      }
+      return 0;
+    },
+  };
+  state.impl.$queryRawUnsafe = {
+    "": (sql: string, scope?: number, token?: string) => {
+      sqls.push(sql);
+      const now = Date.now();
+      if (/^\s*SELECT scope_id FROM tagit_sync_state/.test(sql)) {
+        return [...leases].filter(([, v]) => v != null && v > now).map(([s]) => ({ scope_id: s }));
+      }
+      if (/IS NULL OR sync_lease_until < now\(\)/.test(sql)) {
+        const cur = leases.get(scope!);
+        if (!leases.has(scope!) || (cur != null && cur >= now)) return [];
+        // Strictly increasing, so two acquisitions in one millisecond differ.
+        const next = (last = Math.max(now + LEASE_MS, last + 1));
+        leases.set(scope!, next);
+        return [{ lease: tok(next) }];
+      }
+      if (/sync_lease_until::text = \$2/.test(sql)) {
+        const cur = leases.get(scope!);
+        if (cur == null || tok(cur) !== token) return [];
+        const next = (last = Math.max(now + LEASE_MS, last + 1));
+        leases.set(scope!, next);
+        return [{ lease: tok(next) }];
+      }
+      return [];
+    },
+  };
+  return { leases, sqls };
+}
+
+async function withEmptyTagit<T>(fn: (fetches: () => number) => Promise<T>): Promise<T> {
+  const realFetch = globalThis.fetch;
+  let n = 0;
+  globalThis.fetch = (async () => {
+    n++;
+    return new Response(JSON.stringify({ items: [], total: 0, page: 1, size: 100, fields: [] }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }) as typeof fetch;
+  process.env.RULINGS_API_KEY = "test-rulings-key";
+  try {
+    return await fn(() => n);
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env.RULINGS_API_KEY;
+  }
+}
+
+test("#13a lease: a sync that wins the lease runs, heartbeats, and releases it", async () => {
+  const db = installLeaseDb();
+  await withEmptyTagit(async (fetches) => {
+    const { syncScope } = await import("@/lib/rulings-mirror");
+    const r = await syncScope(4, "incremental", 1);
+    assert.equal(r.ok, true, r.error);
+    assert.ok(!r.alreadyRunning);
+    assert.ok(fetches() > 0, "the walk ran");
+    assert.equal(db.leases.get(4), null, "lease released in finally");
+    assert.ok(db.sqls.some((s) => /sync_lease_until::text = \$2\s+RETURNING/.test(s)), "heartbeat ran");
+    assert.ok(!db.sqls.some((s) => /advisory|^\s*SET\s/i.test(s)), "no advisory locks or session SET");
+  });
+});
+
+test("#13b lease: a sync that loses the race does nothing and is not a job failure", async () => {
+  const held = Date.now() + 10 * 60_000;
+  const db = installLeaseDb({ 4: held });
+  await withEmptyTagit(async (fetches) => {
+    const { syncScope, syncFailures } = await import("@/lib/rulings-mirror");
+    const r = await syncScope(4, "full");
+    assert.equal(r.alreadyRunning, true);
+    assert.equal(fetches(), 0, "no TAG-IT walk");
+    assert.equal(db.leases.get(4), held, "the other holder's lease is untouched");
+    assert.deepEqual(syncFailures([r]), [], "the scheduler job exits 0");
+    assert.equal(syncFailures([{ ...r, alreadyRunning: false }]).length, 1, "a real failure still counts");
+  });
+});
+
+test("#13c lease: POST /api/rulings/sync answers 409 while another process holds a lease", async () => {
+  installLeaseDb({ 6: Date.now() + 5 * 60_000 });
+  state.session = ADMIN;
+  const { POST } = await import("@/app/api/rulings/sync/route");
+  const res = await POST(jsonReq("https://z-g.co.il/api/rulings/sync?mode=full", { method: "POST" }));
+  assert.equal(res.status, 409);
+  const body = await res.json();
+  assert.equal(body.started, false);
+  assert.deepEqual(body.scopes, [6]);
+  assert.match(body.error, /already running/);
+});
+
+test("#13d lease: an expired lease (crashed holder) can be taken over", async () => {
+  const db = installLeaseDb({ 1: Date.now() - 60_000 });
+  const { acquireSyncLease } = await import("@/lib/rulings-mirror");
+  const token = await acquireSyncLease(1);
+  assert.ok(token, "expired lease is taken");
+  assert.ok(db.leases.get(1)! > Date.now(), "and now live");
+  assert.equal(await acquireSyncLease(1), null, "a second acquirer loses while it is live");
+});
+
+test("#13e lease: release and heartbeat only touch the caller's own lease", async () => {
+  const db = installLeaseDb({ 4: Date.now() - 1 });
+  const { acquireSyncLease, renewSyncLease, releaseSyncLease } = await import("@/lib/rulings-mirror");
+  const mine = (await acquireSyncLease(4))!;
+  // Our lease expires and another process takes it.
+  db.leases.set(4, Date.now() - 1);
+  const theirs = (await acquireSyncLease(4))!;
+  assert.notEqual(theirs, mine);
+  await releaseSyncLease(4, mine);
+  assert.equal(String(db.leases.get(4)), theirs, "stale release does not clear the new holder's lease");
+  assert.equal(await renewSyncLease(4, mine), null, "stale heartbeat does not extend it");
+  await releaseSyncLease(4, theirs);
+  assert.equal(db.leases.get(4), null, "the holder's own release clears it");
+});

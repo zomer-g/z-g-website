@@ -2,6 +2,26 @@ import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { isCanonicalHost } from "@/lib/site";
 import { getPrivateFiles, uploadNameFromPath } from "@/lib/private-files";
+import { buildCsp } from "@/lib/csp";
+
+// N18: a fresh nonce per request for the page CSP. Next.js reads it back from
+// the request's Content-Security-Policy header and puts it on its own inline
+// and framework scripts; layout.tsx reads x-nonce for the GTM tags.
+// Upload and image responses keep plain NextResponse.next(): their own CSP
+// (the SVG sandbox in next.config.ts) must not be replaced by the page policy.
+// The MCP OAuth callback sets its own CSP; it is outside the matcher, and the
+// check below keeps it that way if the matcher ever changes.
+function nextWithNonce(req: Request, pathname: string): NextResponse {
+  if (pathname.startsWith("/api/mcp/foi-guide/oauth/callback")) return NextResponse.next();
+  const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
+  const csp = buildCsp(nonce);
+  const requestHeaders = new Headers(req.headers);
+  requestHeaders.set("x-nonce", nonce);
+  requestHeaders.set("Content-Security-Policy", csp);
+  const res = NextResponse.next({ request: { headers: requestHeaders } });
+  res.headers.set("Content-Security-Policy", csp);
+  return res;
+}
 
 export default auth(async (req) => {
   const { pathname } = req.nextUrl;
@@ -54,7 +74,7 @@ export default auth(async (req) => {
   }
 
   if (!isCanonicalHost(host)) {
-    const res = NextResponse.next();
+    const res = nextWithNonce(req, pathname);
     res.headers.set("X-Robots-Tag", "noindex, nofollow");
     return res;
   }
@@ -81,7 +101,7 @@ export default auth(async (req) => {
     return NextResponse.redirect(loginUrl);
   }
 
-  return NextResponse.next();
+  return nextWithNonce(req, pathname);
 });
 
 export const config = {

@@ -1,7 +1,7 @@
 #!/bin/sh
 # xhostd runtime step: runs at boot as user `app` with the full env. It must
 # answer GET / on $XHOST_HTTP_PORT within 120 seconds, and exec so next
-# receives stop signals. Render does not read this file.
+# receives stop signals.
 set -eu
 cd "$(dirname "$0")"
 

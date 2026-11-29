@@ -10,7 +10,8 @@ export { isMirrorUsable, type MirrorState } from "./guidelines-mirror-state";
  *
  * Reading side runs in the web process and is deliberately dumb: one query,
  * rows in, documents out. Writing side (`syncGuidelinesMirror`) is for the
- * GitHub runner only — corpus walks inside the 512 MB web instance are what
+ * sync scheduler's child process only (scripts/xhostd-sync-scheduler.ts) —
+ * corpus walks inside the 512 MB web instance are what
  * caused the OOM kills of late July, see src/instrumentation.ts.
  */
 

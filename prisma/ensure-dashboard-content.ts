@@ -609,8 +609,81 @@ async function repairDefamationDisplayFields() {
   }
 }
 
+/**
+ * Append-only guard for access_logs (src/lib/access-log.ts): a trigger that
+ * refuses UPDATE, TRUNCATE, and DELETE of rows younger than 24 months — the
+ * retention purge in scripts/db-retention-cleanup.ts is the only delete it
+ * lets through. `prisma db push` doesn't manage triggers, so it is created
+ * here, idempotently, on every start.
+ *
+ * Never throws: a missing table (db push failed), missing privileges or any
+ * other error is logged and startup goes on. The log stays append-only in the
+ * app code either way; the trigger is the database-level backstop.
+ * Honest limit: the role that owns the table can still drop the trigger.
+ */
+async function ensureAccessLogTrigger() {
+  try {
+    await prisma.$executeRawUnsafe(`
+      CREATE OR REPLACE FUNCTION access_logs_append_only() RETURNS trigger
+      LANGUAGE plpgsql AS $$
+      BEGIN
+        IF TG_OP = 'UPDATE' THEN
+          RAISE EXCEPTION 'access_logs entries cannot be changed'
+            USING ERRCODE = 'insufficient_privilege';
+        ELSIF TG_OP = 'TRUNCATE' THEN
+          RAISE EXCEPTION 'access_logs cannot be truncated'
+            USING ERRCODE = 'insufficient_privilege';
+        ELSIF TG_OP = 'DELETE'
+          AND OLD.created_at >= (now() AT TIME ZONE 'UTC') - interval '24 months' THEN
+          RAISE EXCEPTION 'access_logs entries are kept for 24 months'
+            USING ERRCODE = 'insufficient_privilege';
+        END IF;
+        RETURN OLD;
+      END
+      $$`);
+    // CREATE TRIGGER has no IF NOT EXISTS before PG14; check pg_trigger.
+    // to_regclass follows search_path, and is NULL while the table is missing.
+    await prisma.$executeRawUnsafe(`
+      DO $$
+      BEGIN
+        IF to_regclass('access_logs') IS NULL THEN
+          RAISE NOTICE 'access_logs does not exist yet; trigger skipped';
+          RETURN;
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_trigger
+                       WHERE tgname = 'access_logs_append_only_rows'
+                         AND tgrelid = to_regclass('access_logs')) THEN
+          CREATE TRIGGER access_logs_append_only_rows
+            BEFORE UPDATE OR DELETE ON access_logs
+            FOR EACH ROW EXECUTE PROCEDURE access_logs_append_only();
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_trigger
+                       WHERE tgname = 'access_logs_no_truncate'
+                         AND tgrelid = to_regclass('access_logs')) THEN
+          CREATE TRIGGER access_logs_no_truncate
+            BEFORE TRUNCATE ON access_logs
+            FOR EACH STATEMENT EXECUTE PROCEDURE access_logs_append_only();
+        END IF;
+      END
+      $$`);
+    console.log("  = access_logs append-only trigger in place");
+  } catch (e) {
+    const code =
+      typeof e === "object" && e !== null && "code" in e
+        ? String((e as { code: unknown }).code)
+        : e instanceof Error
+          ? e.message.slice(0, 200)
+          : "unknown";
+    console.error(`  ! access_logs trigger not ensured (${code}); continuing`);
+  }
+}
+
 async function main() {
   console.log("Ensuring dashboard content is in sync...");
+
+  // First, and on its own: it never throws, so it can't stop the steps below,
+  // and a failing step below can't skip it.
+  await ensureAccessLogTrigger();
 
   await ensureDashboardPage("sanegoria", "דשבורד סניגוריה", SANEGORIA_DEFAULT);
   await ensureDashboardPage("class-actions", "דשבורד תובענות ייצוגיות", CLASS_ACTIONS_DEFAULT);

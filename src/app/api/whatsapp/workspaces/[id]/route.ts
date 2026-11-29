@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { requireWorkspaceAccess } from "@/lib/whatsapp-auth";
+import { logAccessOrRefuse } from "@/lib/access-log";
 
 async function requireAdmin() {
   const session = await auth();
@@ -18,7 +19,7 @@ async function requireAdmin() {
 }
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   ctx: { params: Promise<{ id: string }> },
 ) {
   const { id } = await ctx.params;
@@ -82,6 +83,17 @@ export async function GET(
       senders: (sendersByChat.get(c.id) ?? []).sort((a, b) => b.count - a.count),
     }));
   }
+
+  // Logged before the chat list (contact names, senders) leaves; no row, no data.
+  const refused = await logAccessOrRefuse({
+    actor: gate.access,
+    action: "view",
+    resourceType: "whatsapp_workspace",
+    resourceId: gate.workspace.id,
+    count: full?.chats.length ?? 0,
+    from: req,
+  });
+  if (refused) return refused;
 
   return NextResponse.json({
     workspace: full ? { ...full, chats: chatsWithSenders } : null,

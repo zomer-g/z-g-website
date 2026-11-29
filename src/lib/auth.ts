@@ -79,6 +79,13 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   trustHost: true,
   secret: process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET,
   adapter,
+  // Sessions last 24 hours from sign-in instead of NextAuth's 30-day default
+  // (SECURITY-REPORT.md, N16). Still database sessions (the adapter's
+  // default strategy). NextAuth has one session config for every user, so
+  // guests (WhatsApp / timeline invitees) get the same 24 hours as admins.
+  // updateAge equal to maxAge means the expiry is never pushed forward on
+  // activity: a hard 24-hour limit, not an idle timeout.
+  session: { strategy: "database", maxAge: 24 * 60 * 60, updateAge: 24 * 60 * 60 },
   providers: [
     // ── Admin provider (with Search Console access) ──
     Google({

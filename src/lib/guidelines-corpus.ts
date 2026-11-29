@@ -45,7 +45,8 @@ import { fetchAllUpstreamGuidelines, stripUrls } from "./guidelines-upstream";
  * Note what this deliberately does NOT do: warm itself on boot or on a timer,
  * or write to the mirror. Corpus walks inside the 512 MB web instance are what
  * caused the OOM kills of late July — see src/instrumentation.ts. Syncing is
- * the GitHub runner's job.
+ * the job of the sync scheduler (scripts/xhostd-sync-scheduler.ts), in its
+ * own process.
  */
 
 // Comfortably inside the ~90 s proxy limit. A caller that hits this gets a

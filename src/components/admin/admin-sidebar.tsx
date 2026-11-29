@@ -33,6 +33,7 @@ import {
   Wallet,
   FolderOpen,
   UserPlus,
+  Eye,
   type LucideIcon,
 } from "lucide-react";
 
@@ -97,6 +98,7 @@ const navGroups: NavGroup[] = [
       { label: "ווטסאפ", href: "/admin/whatsapp", icon: MessageCircle },
       { label: "ציר זמן", href: "/admin/timeline", icon: Calendar },
       { label: "פניות", href: "/admin/submissions", icon: Inbox },
+      { label: "מי צפה", href: "/admin/access-log", icon: Eye },
     ],
   },
   {

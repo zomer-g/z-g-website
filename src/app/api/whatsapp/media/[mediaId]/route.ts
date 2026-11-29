@@ -20,6 +20,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireMediaAccess } from "@/lib/whatsapp-auth";
+import { logAccessOrRefuse } from "@/lib/access-log";
 
 export const dynamic = "force-dynamic";
 
@@ -60,6 +61,18 @@ export async function GET(
       headers: { ETag: etag, "Cache-Control": "private, no-store" },
     });
   }
+
+  // Logged only when the bytes are sent (a 304 above sends none), and before
+  // they are; no row, no file (503).
+  const refused = await logAccessOrRefuse({
+    actor: gate.access,
+    action: "download",
+    resourceType: "whatsapp_media",
+    resourceId: media.id,
+    details: { filename: media.filename.slice(0, 200), size: media.size },
+    from: req,
+  });
+  if (refused) return refused;
 
   // Hand the Buffer to the response as-is: wrapping it in a new Uint8Array
   // copied the whole file (video up to 100MB) once more per request.

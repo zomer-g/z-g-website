@@ -65,3 +65,4 @@ next-env.d.ts
 # tracked, but nothing new belongs here (it would be a second copy of a file
 # already tracked under public/seed-uploads).
 /public/uploads/*
+private-docs/

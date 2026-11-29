@@ -9,6 +9,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdminOnly, requireLayerAccess } from "@/lib/timeline-auth";
+import { logAccessOrRefuse } from "@/lib/access-log";
 
 const DEFAULT_LIMIT = 1000;
 const MAX_LIMIT = 5000;
@@ -63,6 +64,19 @@ export async function GET(
       },
     }),
   ]);
+
+  // Logged (under the project, so "who viewed this project" finds it) before
+  // the events leave; no row, no data (503).
+  const refused = await logAccessOrRefuse({
+    actor: gate.access,
+    action: "list",
+    resourceType: "timeline_project",
+    resourceId: gate.project.id,
+    count: events.length,
+    details: { layerId, skip, limit },
+    from: req,
+  });
+  if (refused) return refused;
 
   return NextResponse.json(
     {

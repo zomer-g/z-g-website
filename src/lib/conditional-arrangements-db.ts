@@ -257,7 +257,7 @@ function assertSyncAllowed(): void {
   if (!syncAllowedInProcess()) {
     throw new Error(
       "in-process CA sync is disabled (it OOM-crashes the 512MB web instance) — " +
-        "run the ca-sync GitHub Action, or `npx tsx scripts/ca-sync-local.ts` locally",
+        "the xhostd sync scheduler runs scripts/ca-sync-local.ts; locally, `npx tsx scripts/ca-sync-local.ts`",
     );
   }
 }
@@ -293,7 +293,7 @@ export async function ensureData(): Promise<void> {
       inflightSync = _doSync(true).finally(() => { inflightSync = null; });
     } else if (!inflightSync) {
       console.error(
-        "ca-sync: DB empty but in-process sync is disabled — run the ca-sync GitHub Action (scripts/ca-sync-local.ts) to populate it",
+        "ca-sync: DB empty but in-process sync is disabled — run scripts/ca-sync-local.ts (the xhostd sync scheduler's ca-sync job) to populate it",
       );
     }
     throw new SyncInProgressError();
@@ -314,7 +314,7 @@ export async function ensureData(): Promise<void> {
       inflightSync = _doSync(true).finally(() => { inflightSync = null; });
     } else if (!inflightSync) {
       console.error(
-        "ca-sync: table empty but in-process sync is disabled — run the ca-sync GitHub Action to repopulate",
+        "ca-sync: table empty but in-process sync is disabled — run scripts/ca-sync-local.ts (the xhostd sync scheduler's ca-sync job) to repopulate",
       );
     }
     throw new SyncInProgressError();
@@ -329,12 +329,12 @@ function _triggerBackgroundVersionCheck(syncedAt: Date): void {
   if (Date.now() - syncedAt.getTime() < SYNC_INTERVAL_MS) return; // still fresh
 
   if (!syncAllowedInProcess()) {
-    // Stale, but syncing here would OOM the web process — the ca-sync GitHub
-    // Action owns refreshes. Surface it in the logs (hourly at most).
+    // Stale, but syncing here would OOM the web process — the ca-sync job of
+    // scripts/xhostd-sync-scheduler.ts owns refreshes. Surface it in the logs (hourly at most).
     if (Date.now() - lastStaleLogAt > 3600_000) {
       lastStaleLogAt = Date.now();
       console.warn(
-        `ca-sync: data is stale (synced ${syncedAt.toISOString()}) — waiting for the external ca-sync workflow`,
+        `ca-sync: data is stale (synced ${syncedAt.toISOString()}) — waiting for the scheduler's ca-sync job`,
       );
     }
     return;
@@ -459,7 +459,7 @@ async function _doSync(force: boolean): Promise<void> {
   // Next.js 16 requires a second argument (profile) to avoid a deprecation
   // warning; {} is a valid CacheLifeConfig meaning "no specific profile".
   // Throws when the sync runs outside a Next server (scripts/ca-sync-local.ts
-  // via the ca-sync workflow) — there's no cache to bust there; the web
+  // via the sync scheduler) — there's no cache to bust there; the web
   // process picks up the new data via the caches' time-based revalidate.
   try {
     revalidateTag("ca-facets", {});
@@ -594,7 +594,7 @@ export const getFacets = unstable_cache(
   },
   ["ca-facets"],
   // revalidate: the tag is only busted when the sync runs INSIDE this
-  // process; the external ca-sync workflow can't reach this cache, so a
+  // process; the scheduler's ca-sync job runs in another process and can't reach this cache, so a
   // time-based fallback keeps dropdowns fresh within a day of a data update.
   { tags: ["ca-facets"], revalidate: 86_400 },
 );

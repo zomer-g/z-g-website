@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { submissionSchema } from "@/lib/validations";
 import { readJsonBody } from "@/lib/request-body";
 import { emailSubmission } from "@/lib/submission-email";
+import { actorFromSession, idsDetail, logAccessOrRefuse } from "@/lib/access-log";
 
 /* ---- GET /api/submissions ---- */
 
@@ -39,6 +40,24 @@ export async function GET(req: NextRequest) {
       }),
       prisma.submission.count({ where }),
     ]);
+
+    // Logged before names, emails and messages leave; no row, no data (503).
+    // One row per page, with the ids it showed, so "who viewed this
+    // submission" can find it.
+    const refused = await logAccessOrRefuse({
+      actor: actorFromSession(session),
+      action: "list",
+      resourceType: "submission",
+      count: submissions.length,
+      details: {
+        ...(isReadParam !== null ? { isRead: isReadParam === "true" } : {}),
+        page,
+        limit,
+        ...idsDetail(submissions.map((s) => s.id)),
+      },
+      from: req,
+    });
+    if (refused) return refused;
 
     return NextResponse.json({
       submissions,

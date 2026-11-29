@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import PublicLayout from "@/components/layout/public-layout";
 import { Container } from "@/components/ui/container";
@@ -6,6 +7,7 @@ import { WhatsappShell } from "@/components/conversation/conversation-shell";
 import { prisma } from "@/lib/prisma";
 import { getSessionAccess, canAccessWorkspace } from "@/lib/whatsapp-auth";
 import type { WhatsappWorkspaceDTO } from "@/components/conversation/types";
+import { logAccess } from "@/lib/access-log";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +33,20 @@ const CLEAN_VIEW_VALUES = new Set(["clean", "0", "embed", "raw"]);
 function isCleanView(sp: { view?: string | string[] }): boolean {
   const v = Array.isArray(sp.view) ? sp.view[0] : sp.view;
   return typeof v === "string" && CLEAN_VIEW_VALUES.has(v.toLowerCase());
+}
+
+// Shown instead of the workspace when the access-log row could not be written:
+// the page carries contact names, so it is never served unlogged.
+function AccessLogUnavailable() {
+  return (
+    <PublicLayout>
+      <Container className="py-16">
+        <p dir="rtl" className="text-center text-gray-600">
+          השירות אינו זמין כרגע. נסו שוב בעוד מספר דקות.
+        </p>
+      </Container>
+    </PublicLayout>
+  );
 }
 
 export default async function WhatsappWorkspacePage({
@@ -81,6 +97,21 @@ export default async function WhatsappWorkspacePage({
     // Logged in but no rights — 404 so we don't leak the workspace's
     // existence to a curious authenticated guest.
     notFound();
+  }
+
+  // Logged before the chat list (contact names) is rendered; no row, no page.
+  try {
+    await logAccess({
+      actor: access,
+      action: "view",
+      resourceType: "whatsapp_workspace",
+      resourceId: workspace.id,
+      count: workspace.chats.length,
+      details: { page: `/whatsapp/${slug}` },
+      from: await headers(),
+    });
+  } catch {
+    return <AccessLogUnavailable />;
   }
 
   const dto: WhatsappWorkspaceDTO = {

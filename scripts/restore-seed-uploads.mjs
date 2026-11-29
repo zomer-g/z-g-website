@@ -1,14 +1,13 @@
-// Repopulates the persistent uploads disk with the git-committed seed files.
+// Copies the git-committed seed files into public/uploads.
 //
-// On Render the `public/uploads` directory is a *persistent disk* (see
-// render.yaml). A fresh disk starts empty, which would hide the seed media
-// thumbnails that ship in the repo. This script copies anything from
-// `public/seed-uploads/` (part of the build image, never mounted over) into
-// `public/uploads/` when it's missing. It runs on every `npm start` and is
-// idempotent — existing files (including runtime uploads) are never touched.
+// Anything in `public/seed-uploads/` (the seed media thumbnails that ship in
+// the repo) is copied into `public/uploads/` when it's missing, so next start
+// serves them as static files. On xhostd it runs in install.sh, before
+// `next build`; locally it runs on every `npm run dev` / `npm start`. It is
+// idempotent — existing files are never touched.
 //
-// Runtime user uploads live on the same persistent disk, so they now survive
-// deploys and restarts instead of being wiped.
+// Runtime uploads are not files: they are stored in Postgres (uploaded_files)
+// and served by src/app/uploads/[filename]/route.ts.
 
 import { readdir, copyFile, mkdir, access } from "node:fs/promises";
 import { constants } from "node:fs";

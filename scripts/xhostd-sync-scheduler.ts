@@ -3,7 +3,7 @@
  *
  * Replaces the three GitHub Actions that kept the mirrors fresh while the
  * database lived on Render (rulings-mirror-sync, guidelines-mirror-sync,
- * ca-sync). launch.sh starts it next to the web server when
+ * ca-sync; their workflow files were removed in November 2026). launch.sh starts it next to the web server when
  * SYNC_SCHEDULER=true. Each job still runs as its own child process with its
  * own heap — the reason the syncs left the web process in the first place
  * (see src/instrumentation.ts). The schedule is the workflows' cron, in UTC:

@@ -1,6 +1,6 @@
 /**
- * TAG-IT mirror sync runner — for a dev machine or the rulings-mirror-sync
- * GitHub Action, NEVER the Render web process.
+ * TAG-IT mirror sync runner — for a dev machine or the rulings jobs of
+ * scripts/xhostd-sync-scheduler.ts, NEVER the web process.
  *
  * WHY OUT-OF-PROCESS: this used to run on a 15-minute setInterval inside the
  * Next.js server (src/instrumentation.ts). The 512 MB Starter instance already
@@ -36,7 +36,7 @@ async function main() {
   if (!process.env.RULINGS_API_KEY && !process.env.CLASS_ACTION_API_KEY) {
     throw new Error("RULINGS_API_KEY (or CLASS_ACTION_API_KEY) is not set");
   }
-  const { syncAllScopes, mirrorScopes } = await import(
+  const { syncAllScopes, mirrorScopes, syncFailures } = await import(
     "../src/lib/rulings-mirror"
   );
   const t0 = Date.now();
@@ -48,6 +48,12 @@ async function main() {
   const secs = ((Date.now() - t0) / 1000).toFixed(0);
 
   for (const r of results) {
+    if (r.alreadyRunning) {
+      // Another process (the admin "sync" button, or an overlapping job)
+      // holds this scope's lease. Not a failure: that walk covers it.
+      console.log(`  scope ${r.scopeId} [${r.mode}] SKIPPED — another sync is already running`);
+      continue;
+    }
     console.log(
       `  scope ${r.scopeId} [${r.mode}] ${r.ok ? "ok" : "FAILED"} — ` +
         `${r.pagesFetched} pages, ${r.docsUpserted} upserted, ` +
@@ -58,9 +64,12 @@ async function main() {
 
   // A scope failing is normal-ish (TAG-IT 502s / times out) and the next run
   // retries it, but the job should still go red so the failures stay visible.
-  const failed = results.filter((r) => !r.ok);
+  // Scopes skipped as "already running" exit 0.
+  const failed = syncFailures(results);
+  const skipped = results.filter((r) => r.alreadyRunning).length;
   console.log(
-    `rulings-mirror-sync: done in ${secs}s — ${results.length - failed.length}/${results.length} scopes ok`,
+    `rulings-mirror-sync: done in ${secs}s — ${results.length - failed.length - skipped}/${results.length} scopes ok` +
+      (skipped ? `, ${skipped} skipped (already running)` : ""),
   );
   if (failed.length > 0) {
     throw new Error(

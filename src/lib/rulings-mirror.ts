@@ -86,6 +86,13 @@ export interface SyncRunResult {
   upstreamTotal: number | null;
   ok: boolean;
   error?: string;
+  // Another process holds this scope's walk lease; nothing was done.
+  alreadyRunning?: boolean;
+}
+
+/** Results that should turn a sync job red (a skipped "already running" scope does not). */
+export function syncFailures(results: SyncRunResult[]): SyncRunResult[] {
+  return results.filter((r) => !r.ok && !r.alreadyRunning);
 }
 
 async function upsertBatch(scopeId: number, items: UpstreamRulingItem[]) {
@@ -186,6 +193,74 @@ async function updateSyncState(
   });
 }
 
+/* ── Cross-process walk lease ──
+   The admin "sync" button runs in the web process and the scheduler runs its
+   jobs as separate processes; two walks of one scope share the resume cursor
+   (lastFullPage / fullSyncStartedAt) and reset each other. A per-process flag
+   cannot see the other process, so each walk holds a lease row in
+   tagit_sync_state.sync_lease_until.
+
+   Plain row-level SQL only: the production DB sits behind a transaction-mode
+   pooler, so session-level advisory locks (pg_try_advisory_lock) could be
+   taken on one backend and released on another. A conditional UPDATE is
+   atomic on its own.
+
+   The lease value doubles as the holder's token: heartbeat and release only
+   touch the row while it still holds OUR value, so a walk whose lease expired
+   and was taken over can never clear or extend the new holder's lease. The
+   token is round-tripped as text so no timezone or precision conversion can
+   make it miss. Only now() on the server is compared against it. */
+
+export const SYNC_LEASE_MINUTES = 30;
+const LEASE_EXPR = `now() + interval '${SYNC_LEASE_MINUTES} minutes'`;
+
+/** Try to take scope's lease. Returns the token, or null when another walk holds a live lease. */
+export async function acquireSyncLease(scopeId: number): Promise<string | null> {
+  // The conditional UPDATE needs a row to win.
+  await prisma.$executeRawUnsafe(
+    `INSERT INTO tagit_sync_state (scope_id, updated_at) VALUES ($1, now())
+     ON CONFLICT (scope_id) DO NOTHING`,
+    scopeId,
+  );
+  const rows = await prisma.$queryRawUnsafe<{ lease: string }[]>(
+    `UPDATE tagit_sync_state SET sync_lease_until = ${LEASE_EXPR}
+     WHERE scope_id = $1 AND (sync_lease_until IS NULL OR sync_lease_until < now())
+     RETURNING sync_lease_until::text AS lease`,
+    scopeId,
+  );
+  return rows[0]?.lease ?? null;
+}
+
+/** Extend our lease. Returns the new token, or null when it is no longer ours. */
+export async function renewSyncLease(scopeId: number, token: string): Promise<string | null> {
+  const rows = await prisma.$queryRawUnsafe<{ lease: string }[]>(
+    `UPDATE tagit_sync_state SET sync_lease_until = ${LEASE_EXPR}
+     WHERE scope_id = $1 AND sync_lease_until::text = $2
+     RETURNING sync_lease_until::text AS lease`,
+    scopeId,
+    token,
+  );
+  return rows[0]?.lease ?? null;
+}
+
+/** Clear our lease (no-op when another walk has taken it since). */
+export async function releaseSyncLease(scopeId: number, token: string): Promise<void> {
+  await prisma.$executeRawUnsafe(
+    `UPDATE tagit_sync_state SET sync_lease_until = NULL
+     WHERE scope_id = $1 AND sync_lease_until::text = $2`,
+    scopeId,
+    token,
+  );
+}
+
+/** Scopes some process is walking right now (live lease). */
+export async function activeSyncLeases(): Promise<number[]> {
+  const rows = await prisma.$queryRawUnsafe<{ scope_id: number }[]>(
+    `SELECT scope_id FROM tagit_sync_state WHERE sync_lease_until > now()`,
+  );
+  return rows.map((r) => Number(r.scope_id));
+}
+
 /**
  * Sync one scope. mode="incremental" pulls just the first `incrementalPages`
  * pages (newest uploads); mode="full" walks the entire scope and afterwards
@@ -198,7 +273,6 @@ export async function syncScope(
   mode: "incremental" | "full",
   incrementalPages = 3,
 ): Promise<SyncRunResult> {
-  const startedAt = new Date();
   const result: SyncRunResult = {
     scopeId,
     mode,
@@ -208,6 +282,41 @@ export async function syncScope(
     upstreamTotal: null,
     ok: false,
   };
+  let lease: string | null;
+  try {
+    lease = await acquireSyncLease(scopeId);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`rulings-mirror: scope ${scopeId} lease acquire failed: ${msg}`);
+    result.error = `lease acquire failed: ${msg}`;
+    return result;
+  }
+  if (!lease) {
+    console.log(
+      `rulings-mirror: scope ${scopeId} skipped — another sync holds its lease`,
+    );
+    result.alreadyRunning = true;
+    result.error = "already running in another process";
+    return result;
+  }
+  const heldLease = { token: lease };
+  try {
+    return await walkScope(scopeId, mode, incrementalPages, result, heldLease);
+  } finally {
+    await releaseSyncLease(scopeId, heldLease.token).catch((err) =>
+      console.error(`rulings-mirror: scope ${scopeId} lease release failed:`, err),
+    );
+  }
+}
+
+async function walkScope(
+  scopeId: number,
+  mode: "incremental" | "full",
+  incrementalPages: number,
+  result: SyncRunResult,
+  heldLease: { token: string },
+): Promise<SyncRunResult> {
+  const startedAt = new Date();
   try {
     let page = 1;
     let total = Infinity;
@@ -261,6 +370,13 @@ export async function syncScope(
     const MAX_CONSECUTIVE_FAILS = 5;
 
     while (page <= maxPages && (page - 1) * PAGE_SIZE < total) {
+      // Heartbeat every iteration (skipped pages included): one iteration is
+      // at most ~10 min of patient retries, well inside the 30-min lease.
+      const renewed = await renewSyncLease(scopeId, heldLease.token);
+      if (!renewed) {
+        throw new Error("sync lease lost (expired and taken by another process)");
+      }
+      heldLease.token = renewed;
       let res: { items: UpstreamRulingItem[]; total: number } | null;
       try {
         res = await fetchPagePatiently(scopeId, page);

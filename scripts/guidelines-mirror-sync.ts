@@ -1,6 +1,6 @@
 /**
  * Guidelines mirror sync runner — for a dev machine or the
- * guidelines-mirror-sync GitHub Action, NEVER the Render web process.
+ * guidelines job of scripts/xhostd-sync-scheduler.ts, NEVER the web process.
  *
  * WHY OUT-OF-PROCESS: the same reason rulings-mirror-sync.ts and ca-sync-local
  * .ts live here. The 512 MB Starter instance sits at ~95% of its limit under

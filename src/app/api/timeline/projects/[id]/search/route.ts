@@ -4,6 +4,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireProjectAccess } from "@/lib/timeline-auth";
+import { logAccessOrRefuse, idsDetail } from "@/lib/access-log";
 
 const MAX_LIMIT = 1000;
 
@@ -61,6 +62,23 @@ export async function GET(
       tags: { select: { tag: { select: { id: true, name: true, color: true } } } },
     },
   });
+
+  // Logged before the matches leave; no row, no data (503).
+  const refused = await logAccessOrRefuse({
+    actor: gate.access,
+    action: "list",
+    resourceType: "timeline_project",
+    resourceId: gate.project.id,
+    count: events.length,
+    details: {
+      search: q.slice(0, 100),
+      tags: tagIds.length,
+      layerIds: [...new Set(events.map((e) => e.layer.id))],
+      ...idsDetail(events.map((e) => e.id)),
+    },
+    from: req,
+  });
+  if (refused) return refused;
 
   return NextResponse.json(
     {

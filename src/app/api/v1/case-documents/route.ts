@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { isSafeUrl, logApiCall, requireApiKey } from "@/lib/api-keys";
 import { readJsonBody } from "@/lib/request-body";
+import { alertApiWrite, previousValues } from "@/lib/admin-alert";
 
 /**
  * Create or update a document in a case file (the list under a הפליליסט post
@@ -12,7 +13,8 @@ import { readJsonBody } from "@/lib/request-body";
  *                                  (caseTag, sourceUrl), else (caseTag, title)
  *
  * No delete: removing a document stays a human action in
- * /admin/case-documents (isActive:false hides one).
+ * /admin/case-documents (isActive:false hides one). A write that touches a
+ * visible document (before or after) emails the office (src/lib/admin-alert.ts).
  */
 
 export const dynamic = "force-dynamic";
@@ -67,6 +69,28 @@ export async function PUT(req: NextRequest) {
   const doc = existing
     ? await prisma.caseDocument.update({ where: { id: existing.id }, data })
     : await prisma.caseDocument.create({ data });
+
+  // Report a change the public can see: a visible document edited, or one
+  // added or shown by the key. An edit that leaves a hidden one hidden is not.
+  // Only changes to an existing item that is or becomes visible; new items
+  // via the API are routine (bulk imports) and would mean one email each.
+  if (existing && (existing.isActive || doc.isActive)) {
+    alertApiWrite({
+      caller,
+      action: existing ? "עריכת מסמך בתיק שמוצג באתר" : "הוספת מסמך לתיק באתר",
+      target: `${doc.caseTag}: ${doc.title}`,
+      details: [
+        ...(doc.fileUrl ? ([["קובץ", doc.fileUrl]] as [string, string][]) : []),
+        ...(doc.sourceUrl ? ([["מקור", doc.sourceUrl]] as [string, string][]) : []),
+        ["מוצג", existing ? `${existing.isActive ? "כן" : "לא"} → ${doc.isActive ? "כן" : "לא"}` : doc.isActive ? "כן" : "לא"],
+        ...(existing ? ([["ערכים קודמים", previousValues(existing)]] as [string, string][]) : []),
+      ],
+      reviewPath: "/admin/case-documents",
+      restore: existing
+        ? "לא נשמרת גרסה קודמת של מסמכי תיק; הערכים הקודמים מופיעים במייל הזה, להחזרה ידנית ב-/admin/case-documents."
+        : "מסמך חדש; להסתרה מסמנים אותו כלא פעיל ב-/admin/case-documents.",
+    });
+  }
 
   const status = existing ? 200 : 201;
   await logApiCall(caller, req, status, `case:${doc.caseTag}:${doc.id}`);

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { logApiCall, requireApiKey } from "@/lib/api-keys";
 import { readJsonBody } from "@/lib/request-body";
+import { alertApiWrite, previousValues } from "@/lib/admin-alert";
 
 /**
  * Write API for the dictionary (/dictionary). Scope: milon:write.
@@ -11,6 +12,8 @@ import { readJsonBody } from "@/lib/request-body";
  *   PUT /api/v1/milon/<slug>  — create or update it, status included
  *
  * No delete: removing an entry stays a human action in /admin/milon.
+ * A write that touches a PUBLISHED entry (before or after) emails the office
+ * (src/lib/admin-alert.ts).
  */
 
 export const dynamic = "force-dynamic";
@@ -93,6 +96,28 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
     const last = await prisma.milonEntry.findFirst({ orderBy: { order: "desc" }, select: { order: true } });
     entry = await prisma.milonEntry.create({
       data: { ...data, slug, order: data.order ?? (last?.order ?? 0) + 1 },
+    });
+  }
+
+  // Report a change the public can see: a published entry edited, or an
+  // entry published (or unpublished) by the key. Draft-only edits are not.
+  // Only changes to an existing entry that is or becomes public; new entries
+  // via the API are routine (bulk imports) and would mean one email each.
+  if (existing && (existing.status === "PUBLISHED" || entry.status === "PUBLISHED")) {
+    alertApiWrite({
+      caller,
+      action: existing ? "עריכת ערך במילון שמוצג באתר" : "פרסום ערך חדש במילון",
+      target: slug,
+      details: [
+        ["מונח", entry.term],
+        ["סטטוס", existing ? `${existing.status} → ${entry.status}` : entry.status],
+        ...(existing ? ([["ערכים קודמים", previousValues(existing)]] as [string, string][]) : []),
+      ],
+      reviewPath: `/admin/milon/${entry.id}`,
+      publicPath: "/dictionary",
+      restore: existing
+        ? "לא נשמרת גרסה קודמת של ערכי מילון; הערכים הקודמים מופיעים במייל הזה, להחזרה ידנית בעורך."
+        : "ערך חדש; להסרה מהאתר מעבירים אותו לטיוטה או מוחקים אותו בעורך.",
     });
   }
 

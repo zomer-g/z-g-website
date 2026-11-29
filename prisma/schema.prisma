@@ -1055,6 +1055,11 @@ model TagitSyncState {
   lastIncrementalAt DateTime? @map("last_incremental_at")
   lastFullSyncAt    DateTime? @map("last_full_sync_at")
   lastError         String?   @map("last_error")
+  // Cross-process walk lease (src/lib/rulings-mirror.ts acquireSyncLease):
+  // set by a conditional UPDATE when a sync of this scope starts, extended
+  // after every page, cleared when it ends. Expires after 30 min so a crashed
+  // holder never blocks forever. Only raw SQL touches it.
+  syncLeaseUntil    DateTime? @map("sync_lease_until")
   updatedAt         DateTime  @updatedAt @map("updated_at")
 
   @@map("tagit_sync_state")
@@ -1070,9 +1075,9 @@ model TagitSyncState {
 // and on 2026-08-20 that window turned into a six-hour outage.
 //
 // Reading these rows back takes seconds, so a restart is no longer an event.
-// Populated by scripts/guidelines-mirror-sync.ts on a GitHub runner, NEVER in
-// the web process — see src/instrumentation.ts for what happened last time
-// corpus walks ran there.
+// Populated by scripts/guidelines-mirror-sync.ts, run as a child process of
+// scripts/xhostd-sync-scheduler.ts, NEVER in the web process — see
+// src/instrumentation.ts for what happened last time corpus walks ran there.
 //
 // `data` holds the full upstream document, so the existing filter/sort/facet
 // pipeline works on it unchanged.
@@ -1104,4 +1109,35 @@ model GuidelineSyncState {
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
   @@map("guideline_sync_state")
+}
+
+// ─── Access log (who read personal data) ───
+//
+// Append-only record of every read of personal data: contact submissions,
+// WhatsApp workspaces/chats/media and timeline projects/events/media (finding
+// N5; Privacy Protection (Data Security) Regulations 2017, reg. 10). Written by
+// src/lib/access-log.ts BEFORE the data leaves the server; if the insert fails
+// the request is refused (503). One row per request: a list is one row with
+// itemCount, and the ids it showed in details.ids. Kept 24 months
+// (scripts/db-retention-cleanup.ts). prisma/ensure-dashboard-content.ts adds a
+// trigger that refuses UPDATE, TRUNCATE and DELETE of rows younger than that.
+// No relation to User on purpose: deleting a user must not delete its trail.
+model AccessLog {
+  id           Int      @id @default(autoincrement())
+  actorId      String?  @map("actor_id") // User.id at the time
+  actorEmail   String   @map("actor_email") // lowercased, as it was at the time
+  actorRole    String?  @map("actor_role") // ADMIN | GUEST
+  action       String // view | list | export | download
+  resourceType String   @map("resource_type") // submission | whatsapp_workspace | whatsapp_chat | whatsapp_media | timeline_project | timeline_media | access_log
+  resourceId   String?  @map("resource_id") // null for a list across resources
+  itemCount    Int?     @map("item_count") // rows a list returned
+  details      Json? // { ids?, workspaceId?, layerId?, q?, ... } — never message text
+  ip           String?
+  userAgent    String?  @map("user_agent") // truncated to 300 chars
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([resourceType, resourceId, createdAt])
+  @@index([actorEmail, createdAt])
+  @@index([createdAt])
+  @@map("access_logs")
 }

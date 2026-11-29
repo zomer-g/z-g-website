@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readCappedBody } from "@/lib/request-body";
 import { logApiCall, requireApiKey } from "@/lib/api-keys";
+import { alertApiWrite } from "@/lib/admin-alert";
 import { planReplace, replaceUpload } from "@/lib/upload-replace";
 import { isPdf, isReplaceableName, STAMP_RE } from "@/lib/upload-replace-names";
 
@@ -15,6 +16,7 @@ import { isPdf, isReplaceableName, STAMP_RE } from "@/lib/upload-replace-names";
  * PUT /api/v1/uploads/<name>, any name works — but only one already in
  * uploaded_files: this route never creates a new public name.
  * PDF only (magic bytes), 10MB max — the proxy truncates bigger bodies.
+ * Every real (non-dryRun) replace emails the office (src/lib/admin-alert.ts).
  */
 
 export const dynamic = "force-dynamic";
@@ -54,7 +56,21 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
   try {
     const plan = await planReplace(filename, data.length, stamp);
     if (!plan) return done(404, { error: `${filename} is not in uploaded_files — refusing to create it` });
-    if (!dryRun) await replaceUpload(plan, data);
+    if (!dryRun) {
+      await replaceUpload(plan, data);
+      alertApiWrite({
+        caller,
+        action: "החלפת קובץ PDF",
+        target: filename,
+        details: [
+          ["גודל", `${plan.oldSize} → ${plan.newSize} בתים`],
+          ["גיבוי", plan.backupExisted ? `${plan.backup} (כבר היה קיים; לא נדרס)` : plan.backup],
+        ],
+        reviewPath: "/admin/files",
+        publicPath: `/uploads/${filename}`,
+        restore: `הגרסה הקודמת נשמרה כקובץ לא פומבי ${plan.backup}, שמופיע ב-/admin/files (לאדמין בלבד).`,
+      });
+    }
     return done(200, { ...plan, dryRun, url: `/uploads/${filename}`, backupUrl: `/uploads/${plan.backup}` });
   } catch (err) {
     console.error("PUT /api/v1/uploads/[filename]/replace error:", err);

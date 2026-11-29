@@ -1,8 +1,7 @@
 #!/bin/sh
 # xhostd build step: runs once per deploy, as root, with NO env and NO database.
-# Render does not read this file; it keeps using render.yaml's buildCommand.
 #
-# Render's build also ran `prisma db push` and prisma/ensure-dashboard-content.ts.
+# The old Render build also ran `prisma db push` and prisma/ensure-dashboard-content.ts.
 # Both need the database, so they moved to launch.sh. Every page is
 # force-dynamic, so `next build` reads no data — but importing src/lib/prisma.ts
 # throws when DATABASE_URL is unset, so the build gets a placeholder that

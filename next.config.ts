@@ -1,4 +1,6 @@
 import type { NextConfig } from "next";
+import { withSentryConfig } from "@sentry/nextjs/config";
+import { buildCsp } from "./src/lib/csp";
 
 const securityHeaders = [
   { key: "X-Frame-Options", value: "SAMEORIGIN" },
@@ -15,29 +17,24 @@ const securityHeaders = [
   },
 ];
 
+// N18: pages get a per-request nonce CSP from src/proxy.ts, which overrides
+// this one. This nonce-less copy (same directives, no 'unsafe-inline' in
+// script-src) covers what the proxy's matcher skips: /api/mcp, /.well-known,
+// static files. See src/lib/csp.ts.
 const contentSecurityPolicy = {
     key: "Content-Security-Policy",
-    value: [
-      "default-src 'self'",
-      // No 'unsafe-eval' in production: nothing here calls eval, and the
-      // directive would let injected strings become code. `next dev` needs it
-      // for React Refresh, so development keeps it.
-      `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'"} https://www.googletagmanager.com https://www.google-analytics.com`,
-      "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: https: blob:",
-      "font-src 'self' data:",
-      "connect-src 'self' https://www.google-analytics.com https://he.wikisource.org",
-      // YouTube's no-cookie player, for recordings embedded in /media cards.
-      "frame-src 'self' https://www.youtube-nocookie.com",
-      "frame-ancestors 'self'",
-      "base-uri 'self'",
-      "form-action 'self'",
-    ].join("; "),
+    value: buildCsp(),
 };
 
 const nextConfig: NextConfig = {
   // No "X-Powered-By: Next.js": it tells a scanner which advisories to try.
   poweredByHeader: false,
+  // M14: always inline the browser DSN, as "" when unset. Next leaves an
+  // undefined NEXT_PUBLIC_ var as a runtime lookup, which kept the Sentry
+  // import in the client bundle; a constant "" lets the bundler drop it.
+  env: {
+    NEXT_PUBLIC_SENTRY_DSN: process.env.NEXT_PUBLIC_SENTRY_DSN ?? "",
+  },
   images: {
     remotePatterns: [
       {
@@ -113,4 +110,27 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+// M14: Sentry. The wrapper only adds build-time wiring; whether anything is
+// reported is decided at runtime by SENTRY_DSN / NEXT_PUBLIC_SENTRY_DSN (see
+// sentry.*.config.ts). No source-map upload: there is no auth token, and the
+// build must not depend on one or on reaching sentry.io.
+export default withSentryConfig(nextConfig, {
+  silent: true,
+  telemetry: false,
+  sourcemaps: { disable: true },
+  release: { create: false, finalize: false },
+  widenClientFileUpload: false,
+  // The manifest is only for naming traces, and it would ship the full route
+  // list (admin routes included) to every visitor.
+  routeManifestInjection: false,
+  suppressOnRouterTransitionStartWarning: true,
+  // Errors only: no tracing or replay, so none of their code is shipped or
+  // run (memory on the 256MB heap, and less data leaving the site).
+  buildTimeInstrumentation: false,
+  bundleSizeOptimizations: {
+    excludeDebugStatements: true,
+    excludeTracing: true,
+    excludeReplayShadowDom: true,
+    excludeReplayIframe: true,
+  },
+});

@@ -20,6 +20,7 @@ import { prisma } from "@/lib/prisma";
 import type { AppRole } from "@/types/next-auth";
 
 export interface SessionAccess {
+  userId: string | null;    // User.id, null when anonymous (for the access log)
   email: string | null;     // always lowercased, null when anonymous
   role: AppRole | null;     // null when anonymous
   isAdmin: boolean;
@@ -29,7 +30,8 @@ export async function getSessionAccess(): Promise<SessionAccess> {
   const session = await auth();
   const email = session?.user?.email?.toLowerCase() ?? null;
   const role = session?.user?.role ?? null;
-  return { email, role, isAdmin: role === "ADMIN" };
+  const userId = session?.user?.id ?? null;
+  return { userId, email, role, isAdmin: role === "ADMIN" };
 }
 
 /** Returns true if the session can read workspace `workspaceId`. */

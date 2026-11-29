@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { logApiCall, requireApiKey, validateTiptapDoc } from "@/lib/api-keys";
 import { readJsonBody } from "@/lib/request-body";
+import { alertApiWrite } from "@/lib/admin-alert";
 
 /**
  * Write API for editing an existing article (/articles). Scope: articles:edit.
@@ -16,7 +17,8 @@ import { readJsonBody } from "@/lib/request-body";
  * status, slug or publish date. A PUT must send the updatedAt it read
  * (baseUpdatedAt); if the article changed since — say, in the admin editor —
  * the edit is refused with 409 instead of overwriting that change. The
- * version being replaced is kept in post_revisions.
+ * version being replaced is kept in post_revisions. An edit of a PUBLISHED
+ * article emails the office (src/lib/admin-alert.ts).
  */
 
 export const dynamic = "force-dynamic";
@@ -120,6 +122,19 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
     });
   }
   const { post } = result;
+  // The route never changes status, so this is also the status before the
+  // edit. A draft edit is not reported.
+  if (post.status === "PUBLISHED") {
+    alertApiWrite({
+      caller,
+      action: "עריכת מאמר שפורסם",
+      target: post.slug,
+      details: [["כותרת", post.title], ["שדות שנשלחו", ["content", ...Object.keys(fields)].join(", ")]],
+      reviewPath: `/admin/posts/${post.id}`,
+      publicPath: `/articles/${post.slug}`,
+      restore: `הגרסה הקודמת נשמרה בטבלה post_revisions (post_id = ${post.id}); אין לה עדיין מסך שחזור באדמין.`,
+    });
+  }
   return done(200, {
     id: post.id,
     slug: post.slug,

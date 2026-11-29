@@ -11,6 +11,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireChatAccess } from "@/lib/whatsapp-auth";
+import { logAccessOrRefuse } from "@/lib/access-log";
 
 const DEFAULT_LIMIT = 1000;
 const MAX_LIMIT = 5000;
@@ -66,6 +67,18 @@ export async function GET(
       },
     }),
   ]);
+
+  // Logged before the messages leave the server; no row, no data (503).
+  const refused = await logAccessOrRefuse({
+    actor: gate.access,
+    action: "list",
+    resourceType: "whatsapp_chat",
+    resourceId: chatId,
+    count: messages.length,
+    details: { workspaceId: gate.workspace.id, skip, limit },
+    from: req,
+  });
+  if (refused) return refused;
 
   return NextResponse.json(
     {

@@ -121,14 +121,14 @@ An admin bar on the public site adds edit buttons for signed-in admins.
 | pah.org.il | `Pach*` tables | `scripts/sync-pach-hamishpat.ts` (manual) |
 | he.wikisource.org | — | law-text import in the editor (`/api/import/law`) |
 
-On production these jobs run in the container: `launch.sh` starts `scripts/xhostd-sync-scheduler.ts` when `SYNC_SCHEDULER=true`. Each job runs in its own child process with its own heap limit and timeout, one at a time. The old GitHub Actions for these jobs are disabled; the active workflow is `monitor.yml`, which runs `npm run test:monitor` against production every 3 hours.
+On production these jobs run in the container: `launch.sh` starts `scripts/xhostd-sync-scheduler.ts` when `SYNC_SCHEDULER=true`. Each job runs in its own child process with its own heap limit and timeout, one at a time. The GitHub Actions that ran these jobs while the site was on Render have been removed; the only workflow is `monitor.yml`, which runs `npm run test:monitor` against production every 3 hours.
 
 ## Deployment (xhostd)
 
 - **Build:** `install.sh` — `npm ci`, restore seed uploads, `next build` (no database at build time).
 - **Run:** `launch.sh` — unless `RUN_MIGRATIONS=false`, runs `prisma db push` and `prisma/ensure-dashboard-content.ts`; starts the sync scheduler when `SYNC_SCHEDULER=true`; then `next start` on `$XHOST_HTTP_PORT`.
 - **Releasing:** xhostd does **not** deploy on push. Push `master` to GitHub *and* to `git@git.xhostd.com:zomerg/z-g-website.git`, then trigger a deploy of the `prod` channel (xhostd console or MCP `deploy`).
-- The database is xhostd Postgres (`db.xhostd.com`). `render.yaml` and the `build`/`start` npm scripts are left over from Render and are not used in production.
+- The database is xhostd Postgres (`db.xhostd.com`). Production does not use the `build`/`start` npm scripts (they date from Render; `render.yaml` has been removed): `install.sh` builds and `launch.sh` runs.
 - `src/proxy.ts` redirects the bare `z-g.co.il` to `www`, protects `/admin`, blocks hidden uploads, and marks non-canonical hosts `noindex`.
 
 ## Local development
@@ -167,7 +167,7 @@ Names only — see `.env.example` for the template. Never commit values.
 |---|---|
 | `npm run dev` | Restore seed uploads, start the dev server |
 | `npm run build` | `prisma db push` + ensure dashboard content + `next build` (Render-era; production uses `install.sh`) |
-| `npm run start` | Restore seed uploads, `next start` |
+| `npm run start` | Restore seed uploads, `next start` (local; production uses `launch.sh`) |
 | `npm run lint` | ESLint |
 | `npm run db:push` / `db:migrate` / `db:generate` / `db:studio` | Prisma schema push, migration, client generation, Studio |
 | `npm run db:seed` / `db:seed-content` | Seed pages, services and structured page content |

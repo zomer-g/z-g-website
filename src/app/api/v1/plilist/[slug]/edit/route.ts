@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { logApiCall, requireApiKey, validateTiptapDoc } from "@/lib/api-keys";
 import { readJsonBody } from "@/lib/request-body";
+import { alertApiWrite } from "@/lib/admin-alert";
 
 /**
  * Editing an existing הפליליסט post, published ones included. Scope:
@@ -16,7 +17,8 @@ import { readJsonBody } from "@/lib/request-body";
  * or case tag. A PUT must send the updatedAt it read (baseUpdatedAt); if the
  * post changed since — in the admin editor, say — it is refused with 409
  * rather than overwriting that change. The replaced version goes to
- * plilist_revisions.
+ * plilist_revisions. An edit of a PUBLISHED post emails the office
+ * (src/lib/admin-alert.ts).
  */
 
 export const dynamic = "force-dynamic";
@@ -120,6 +122,18 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
     });
   }
   const { post } = result;
+  // Status is never changed here, so this is the status before the edit too.
+  if (post.status === "PUBLISHED") {
+    alertApiWrite({
+      caller,
+      action: "עריכת פוסט שפורסם בהפליליסט",
+      target: post.slug,
+      details: [["כותרת", post.title], ["שדות שנשלחו", ["content", ...Object.keys(fields)].join(", ")]],
+      reviewPath: `/admin/plilist/${post.id}`,
+      publicPath: `/haplilist/${post.slug}`,
+      restore: `הגרסה הקודמת נשמרה בטבלה plilist_revisions (post_id = ${post.id}); אין לה עדיין מסך שחזור באדמין.`,
+    });
+  }
   return done(200, {
     id: post.id,
     slug: post.slug,

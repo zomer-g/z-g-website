@@ -4,9 +4,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdminOnly, requireProjectAccess } from "@/lib/timeline-auth";
+import { logAccessOrRefuse } from "@/lib/access-log";
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   ctx: { params: Promise<{ id: string }> },
 ) {
   const { id } = await ctx.params;
@@ -69,6 +70,17 @@ export async function GET(
       actors: (byLayer.get(l.id) ?? []).sort((a, b) => b.count - a.count),
     }));
   }
+
+  // Logged before the project (layers, actors) leaves; no row, no data (503).
+  const refused = await logAccessOrRefuse({
+    actor: gate.access,
+    action: "view",
+    resourceType: "timeline_project",
+    resourceId: gate.project.id,
+    count: full?.layers.length ?? 0,
+    from: req,
+  });
+  if (refused) return refused;
 
   return NextResponse.json({
     project: full ? { ...full, layers: layersWithActors } : null,

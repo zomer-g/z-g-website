@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import PublicLayout from "@/components/layout/public-layout";
 import { Container } from "@/components/ui/container";
@@ -9,6 +10,7 @@ import {
 import { prisma } from "@/lib/prisma";
 import { getSessionAccess, canAccessProject } from "@/lib/timeline-auth";
 import type { WhatsappWorkspaceDTO } from "@/components/conversation/types";
+import { logAccess } from "@/lib/access-log";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +30,20 @@ const CLEAN_VIEW_VALUES = new Set(["clean", "0", "embed", "raw"]);
 function isCleanView(sp: { view?: string | string[] }): boolean {
   const v = Array.isArray(sp.view) ? sp.view[0] : sp.view;
   return typeof v === "string" && CLEAN_VIEW_VALUES.has(v.toLowerCase());
+}
+
+// Shown instead of the workspace when the access-log row could not be written:
+// the page carries layer names, so it is never served unlogged.
+function AccessLogUnavailable() {
+  return (
+    <PublicLayout>
+      <Container className="py-16">
+        <p dir="rtl" className="text-center text-gray-600">
+          השירות אינו זמין כרגע. נסו שוב בעוד מספר דקות.
+        </p>
+      </Container>
+    </PublicLayout>
+  );
 }
 
 export default async function TimelineWorkspacePage({
@@ -66,6 +82,21 @@ export default async function TimelineWorkspacePage({
 
   const allowed = await canAccessProject(project.id, access);
   if (!allowed) notFound();
+
+  // Logged before the layer list is rendered; no row, no page.
+  try {
+    await logAccess({
+      actor: access,
+      action: "view",
+      resourceType: "timeline_project",
+      resourceId: project.id,
+      count: project.layers.length,
+      details: { page: `/timeline/${slug}` },
+      from: await headers(),
+    });
+  } catch {
+    return <AccessLogUnavailable />;
+  }
 
   const dto: WhatsappWorkspaceDTO = {
     id: project.id,

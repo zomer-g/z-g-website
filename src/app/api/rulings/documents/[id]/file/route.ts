@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { upstreamFileResponse } from "@/lib/upstream-file";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
+import { checkFileScope } from "@/lib/tagit-file-scopes";
+import { isAdminViewer } from "@/lib/admin-viewer";
 
 const UPSTREAM_BASE = process.env.TAGIT_API_URL || "https://tag-it.biz";
 
@@ -32,6 +34,16 @@ export async function GET(
   const id = Number(idStr);
   if (!Number.isInteger(id) || id <= 0) {
     return NextResponse.json({ error: "Invalid id" }, { status: 400 });
+  }
+
+  // Only documents from scopes the site shows (TAGIT_FILE_SCOPES). The
+  // session is read only when the check did not pass, so the common case
+  // costs no auth lookup; an admin may open any document.
+  const verdict = await checkFileScope(id);
+  if (verdict !== "allowed" && !(await isAdminViewer())) {
+    return verdict === "unavailable"
+      ? NextResponse.json({ error: "Temporarily unavailable" }, { status: 503 })
+      : NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
   try {

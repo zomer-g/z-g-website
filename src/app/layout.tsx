@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Script from "next/script";
+import { headers } from "next/headers";
 import { Heebo } from "next/font/google";
 import { AttorneySchema, OrganizationSchema, WebSiteSchema } from "@/components/seo/json-ld";
 import { Providers } from "@/components/providers";
@@ -87,11 +88,16 @@ export const metadata: Metadata = {
   category: "law",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // N18: the per-request CSP nonce set by src/proxy.ts. Reading headers() makes
+  // every page dynamic, which a nonce requires anyway: a prerendered page would
+  // carry no nonce, and its scripts would be blocked.
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
+
   return (
     <html lang="he" dir="rtl" className={heebo.variable}>
       <head>
@@ -104,6 +110,10 @@ export default function RootLayout({
           and /timeline/[slug]: clean, 0, embed, raw.
         */}
         <script
+          nonce={nonce}
+          // Browsers hide the nonce attribute once the page loads, so the
+          // client sees "" where the server rendered the value.
+          suppressHydrationWarning
           dangerouslySetInnerHTML={{
             __html:
               "(function(){try{var v=new URLSearchParams(location.search).get('view');if(v&&/^(clean|0|embed|raw)$/i.test(v)){document.documentElement.classList.add('view-clean');}}catch(e){}})();",
@@ -124,9 +134,26 @@ export default function RootLayout({
         <Script
           src={`https://www.googletagmanager.com/gtag/js?id=${GA_ID}`}
           strategy="afterInteractive"
+          nonce={nonce}
         />
-        <Script id="google-analytics" strategy="afterInteractive">
+        <Script id="google-analytics" strategy="afterInteractive" nonce={nonce}>
           {`
+            // Private areas (admin, invitee WhatsApp/timeline pages) must not
+            // send their URLs, which can name a case, to Google. GA checks
+            // window['ga-disable-<ID>'] on every hit, so the flag is kept in
+            // step with the path, including client-side navigations (our
+            // pushState wrapper runs before GA's page_view on history change).
+            (function(){
+              var key = 'ga-disable-${GA_ID}';
+              var priv = /^\\/(admin|whatsapp|timeline)(\\/|$)/;
+              function sync(){ window[key] = priv.test(location.pathname); }
+              sync();
+              ['pushState','replaceState'].forEach(function(m){
+                var orig = history[m];
+                history[m] = function(){ var r = orig.apply(this, arguments); sync(); return r; };
+              });
+              window.addEventListener('popstate', sync);
+            })();
             window.dataLayer = window.dataLayer || [];
             function gtag(){dataLayer.push(arguments);}
             gtag('js', new Date());

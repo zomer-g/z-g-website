@@ -19,6 +19,7 @@ import {
   Loader2,
   AlertTriangle,
 } from "lucide-react";
+import { WhoViewed } from "@/components/admin/access-log-table";
 
 /* ─── Types ─── */
 
@@ -46,6 +47,7 @@ export default function AdminSubmissionsPage() {
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [totalCount, setTotalCount] = useState(0);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   /* ── Fetch Submissions ── */
 
@@ -57,6 +59,14 @@ export default function AdminSubmissionsPage() {
 
       const res = await fetch(`/api/submissions?${params.toString()}`);
       const data = await res.json();
+      // A 503 (the access log could not be written) or any other error must
+      // not read as "no submissions".
+      if (!res.ok) {
+        setSubmissions([]);
+        setLoadError(data.error || "שגיאה בטעינת הפניות");
+        return;
+      }
+      setLoadError(null);
 
       setSubmissions(data.submissions ?? []);
       setTotalCount(data.pagination?.total ?? 0);
@@ -186,7 +196,14 @@ export default function AdminSubmissionsPage() {
       </div>
 
       {/* ── Submissions List ── */}
-      {submissions.length === 0 ? (
+      {loadError ? (
+        <Card>
+          <CardContent className="flex flex-col items-center gap-3 py-12">
+            <AlertTriangle size={40} className="text-error" />
+            <p className="text-sm text-error">{loadError}</p>
+          </CardContent>
+        </Card>
+      ) : submissions.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center gap-3 py-12">
             <Inbox size={40} className="text-muted" />
@@ -383,6 +400,8 @@ export default function AdminSubmissionsPage() {
                         </button>
                       )}
                     </div>
+
+                    <WhoViewed resourceType="submission" resourceId={submission.id} />
                   </div>
                 )}
               </Card>

@@ -14,6 +14,11 @@ export default function GlobalError({
 }) {
   useEffect(() => {
     console.error(error);
+    // M14: report to Sentry. The import is dropped from the bundle when
+    // NEXT_PUBLIC_SENTRY_DSN is unset at build time.
+    if (process.env.NEXT_PUBLIC_SENTRY_DSN) {
+      void import("@sentry/nextjs").then((Sentry) => Sentry.captureException(error));
+    }
   }, [error]);
 
   return (

@@ -10,6 +10,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { logAccessOrRefuse, idsDetail } from "@/lib/access-log";
 import { requireWorkspaceAccess } from "@/lib/whatsapp-auth";
 
 const MAX_LIMIT = 1000;
@@ -68,6 +69,23 @@ export async function GET(
       tags: { select: { tag: { select: { id: true, name: true, color: true } } } },
     },
   });
+
+  // Logged before the matches leave; no row, no data (503).
+  const refused = await logAccessOrRefuse({
+    actor: gate.access,
+    action: "list",
+    resourceType: "whatsapp_workspace",
+    resourceId: gate.workspace.id,
+    count: messages.length,
+    details: {
+      search: q.slice(0, 100),
+      tags: tagIds.length,
+      chatIds: [...new Set(messages.map((m) => m.chat.id))],
+      ...idsDetail(messages.map((m) => m.id)),
+    },
+    from: req,
+  });
+  if (refused) return refused;
 
   return NextResponse.json(
     {
