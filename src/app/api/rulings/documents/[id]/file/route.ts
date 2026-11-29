@@ -36,10 +36,21 @@ export async function GET(
 
   try {
     const url = `${UPSTREAM_BASE}/api/public/rulings/documents/${id}/file`;
-    const upstream = await fetch(url, {
-      headers: { "X-API-Key": apiKey },
-      cache: "no-store",
-    });
+    // 30s for the response headers only: the body is streamed to the client,
+    // so the timer is cleared once fetch resolves and a slow-but-progressing
+    // PDF is never cut off.
+    const headersAbort = new AbortController();
+    const headersTimer = setTimeout(() => headersAbort.abort(), 30_000);
+    let upstream: Response;
+    try {
+      upstream = await fetch(url, {
+        headers: { "X-API-Key": apiKey },
+        cache: "no-store",
+        signal: headersAbort.signal,
+      });
+    } finally {
+      clearTimeout(headersTimer);
+    }
 
     if (!upstream.ok || !upstream.body) {
       // The upstream error body stays in our logs, not in a public response.

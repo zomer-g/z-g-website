@@ -31,30 +31,38 @@ async function persistStructure(
   sections: LawSection[],
 ): Promise<number> {
   await tx.foiLawSection.deleteMany({ where: { docId } });
-  let examples = 0;
-  for (let i = 0; i < sections.length; i++) {
-    const s = sections[i];
-    await tx.foiLawSection.create({
-      data: {
-        sectionRef: s.sectionRef,
-        heading: s.heading,
-        anchorUrl: s.anchorUrl,
-        docId,
-        chapterUrl,
-        order: i,
-        examples: {
-          create: s.examples.map((ex) => ({
-            description: ex.description,
-            outcome: ex.outcome,
-            rulingsJson: ex.rulings as unknown as object,
-            order: ex.order,
-          })),
-        },
-      },
-    });
-    examples += s.examples.length;
+  if (sections.length === 0) return 0;
+  // Two round trips for the whole chapter instead of one insert per section:
+  // nested `create` isn't available on createMany, so insert the sections,
+  // then their examples keyed by the returned ids. (docId, sectionRef) is
+  // unique, so sectionRef maps each returned row back to its source section.
+  const created = await tx.foiLawSection.createManyAndReturn({
+    data: sections.map((s, i) => ({
+      sectionRef: s.sectionRef,
+      heading: s.heading,
+      anchorUrl: s.anchorUrl,
+      docId,
+      chapterUrl,
+      order: i,
+    })),
+    select: { id: true, sectionRef: true },
+  });
+  const idByRef = new Map(created.map((r) => [r.sectionRef, r.id]));
+  const exampleRows = sections.flatMap((s) => {
+    const sectionId = idByRef.get(s.sectionRef);
+    if (sectionId === undefined) return [];
+    return s.examples.map((ex) => ({
+      sectionId,
+      description: ex.description,
+      outcome: ex.outcome,
+      rulingsJson: ex.rulings as unknown as object,
+      order: ex.order,
+    }));
+  });
+  if (exampleRows.length > 0) {
+    await tx.foiDecidedExample.createMany({ data: exampleRows });
   }
-  return examples;
+  return exampleRows.length;
 }
 
 // Mirrors the Guidelines embed route's incremental-rebuild design: per-doc
@@ -64,6 +72,9 @@ async function persistStructure(
 
 const EMBED_BATCH = 64;
 const SOFT_DEADLINE_MS = 75_000;
+// Interactive transactions default to 5s, which a large chapter's rewrite
+// (chunks with vectors + sections + examples) can exceed.
+const INGEST_TX_TIMEOUT_MS = 60_000;
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -179,7 +190,7 @@ export async function POST(req: NextRequest) {
           const ex = await persistStructure(tx, prior.id, ref.url, sections);
           stats.sectionsCreated += sections.length;
           stats.examplesCreated += ex;
-        });
+        }, { timeout: INGEST_TX_TIMEOUT_MS });
         stats.skipped += 1;
         continue;
       }
@@ -260,7 +271,7 @@ export async function POST(req: NextRequest) {
         const ex = await persistStructure(tx, id, ref.url, sections);
         stats.sectionsCreated += sections.length;
         stats.examplesCreated += ex;
-      });
+      }, { timeout: INGEST_TX_TIMEOUT_MS });
 
       stats.rebuilt += 1;
       stats.chunksCreated += chunks.length;

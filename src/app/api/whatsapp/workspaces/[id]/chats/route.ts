@@ -23,7 +23,16 @@ const MAX_UPLOAD_BYTES = 80 * 1024 * 1024;
 // big multipart upload before our handler runs.
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 120;
+
+// Media rows per multi-row insert, and a byte cap so one statement never
+// carries tens of MB of bytea.
+const MEDIA_BATCH_FILES = 50;
+const MEDIA_BATCH_BYTES = 16 * 1024 * 1024;
+// Batching makes a large import far faster, but it still writes every byte of
+// the archive inside one transaction; keep the old 60s budget's headroom for
+// a big chat on a slow link. maxDuration above is raised to match.
+const IMPORT_TX_TIMEOUT_MS = 120_000;
 
 async function requireAdmin() {
   const session = await auth();
@@ -116,54 +125,83 @@ export async function POST(
 
   // One transaction: chat → media (with filename→id map) → messages.
   // If anything fails mid-way nothing lands and we don't leave half a
-  // chat in the DB.
-  const created = await prisma.$transaction(
-    async (tx) => {
-      const chat = await tx.whatsappChat.create({
-        data: {
-          workspaceId: id,
-          contactName: parsed.contactName || "ללא שם",
-          zipFilename: file.name,
-          messageCount: parsed.messages.length,
-          firstAt,
-          lastAt,
-        },
-        select: { id: true },
-      });
-
-      const mediaByFilename = new Map<string, string>();
-      for (const m of parsed.media) {
-        const row = await tx.whatsappMedia.create({
+  // chat in the DB. It stays a single transaction on purpose: messages
+  // link to the media ids, and a partial import would be worse than none.
+  // Media go in as multi-row inserts (MEDIA_BATCH_FILES at a time, or fewer
+  // when the files are large) instead of one round trip per file, which is
+  // what pushed a ~1,500-attachment chat past the timeout.
+  let created: { id: string };
+  try {
+    created = await prisma.$transaction(
+      async (tx) => {
+        const chat = await tx.whatsappChat.create({
           data: {
-            chatId: chat.id,
-            filename: m.filename,
-            mimeType: m.mimeType,
-            size: m.size,
-            data: m.data,
+            workspaceId: id,
+            contactName: parsed.contactName || "ללא שם",
+            zipFilename: file.name,
+            messageCount: parsed.messages.length,
+            firstAt,
+            lastAt,
           },
           select: { id: true },
         });
-        mediaByFilename.set(m.filename, row.id);
-      }
 
-      await tx.whatsappMessage.createMany({
-        data: parsed.messages.map((msg, idx) => ({
-          chatId: chat.id,
-          timestamp: msg.timestamp,
-          sender: msg.sender,
-          isSystem: msg.isSystem,
-          text: msg.text,
-          mediaId: msg.mediaFilename
-            ? mediaByFilename.get(msg.mediaFilename) ?? null
-            : null,
-          order: idx,
-        })),
-      });
+        const mediaByFilename = new Map<string, string>();
+        let batch: typeof parsed.media = [];
+        let batchBytes = 0;
+        const flush = async () => {
+          if (batch.length === 0) return;
+          const rows = await tx.whatsappMedia.createManyAndReturn({
+            data: batch.map((m) => ({
+              chatId: chat.id,
+              filename: m.filename,
+              mimeType: m.mimeType,
+              size: m.size,
+              data: m.data,
+            })),
+            select: { id: true, filename: true },
+          });
+          for (const row of rows) mediaByFilename.set(row.filename, row.id);
+          batch = [];
+          batchBytes = 0;
+        };
+        for (const m of parsed.media) {
+          if (
+            batch.length >= MEDIA_BATCH_FILES ||
+            (batch.length > 0 && batchBytes + m.size > MEDIA_BATCH_BYTES)
+          ) {
+            await flush();
+          }
+          batch.push(m);
+          batchBytes += m.size;
+        }
+        await flush();
 
-      return chat;
-    },
-    { timeout: 60_000, maxWait: 5_000 },
-  );
+        await tx.whatsappMessage.createMany({
+          data: parsed.messages.map((msg, idx) => ({
+            chatId: chat.id,
+            timestamp: msg.timestamp,
+            sender: msg.sender,
+            isSystem: msg.isSystem,
+            text: msg.text,
+            mediaId: msg.mediaFilename
+              ? mediaByFilename.get(msg.mediaFilename) ?? null
+              : null,
+            order: idx,
+          })),
+        });
+
+        return chat;
+      },
+      { timeout: IMPORT_TX_TIMEOUT_MS, maxWait: 5_000 },
+    );
+  } catch (err) {
+    console.error("WhatsApp import transaction failed:", err);
+    return NextResponse.json(
+      { error: "שמירת הצ'אט במסד הנתונים נכשלה, ולא נשמר ממנו דבר. נסו שוב, ואם זה חוזר, פצלו את הייצוא לקובץ קטן יותר." },
+      { status: 500 },
+    );
+  }
 
   return NextResponse.json(
     {

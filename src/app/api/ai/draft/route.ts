@@ -87,7 +87,12 @@ export async function POST(req: NextRequest) {
 
     // Call Gemini API
     const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+    // The SDK aborts the request after `timeout` ms instead of waiting on a
+    // stalled Gemini indefinitely.
+    const model = genAI.getGenerativeModel(
+      { model: "gemini-2.5-flash" },
+      { timeout: 60_000 },
+    );
 
     const result = await model.generateContent(combinedPrompt);
     const response = result.response;

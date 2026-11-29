@@ -403,7 +403,7 @@ async function handleRpc(req: JsonRpcRequest): Promise<JsonRpcResponse | null> {
         return rpcOk(req.id, res);
       } catch (err) {
         console.error(`[mcp/site] tools/call ${params.name} failed:`, err);
-        return rpcError(req.id, -32000, err instanceof Error ? err.message : "internal error");
+        return rpcError(req.id, -32000, "internal error");
       }
     }
     default:

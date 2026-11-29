@@ -542,6 +542,12 @@ export function ClassActionsDashboard({
     null,
   );
 
+  // AbortController — cancel the in-flight request when a newer one starts,
+  // so a slow older response can never overwrite a newer one (and abort on
+  // unmount).
+  const abortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => abortRef.current?.abort(), []);
+
   const fetchData = useCallback(
     async (
       f: Filters,
@@ -550,6 +556,10 @@ export function ClassActionsDashboard({
       uf: Record<string, UserFilterValue>,
       cs: { key: string; dir: SortDir } | null,
     ) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
       setLoading(true);
       setError(null);
       try {
@@ -565,16 +575,20 @@ export function ClassActionsDashboard({
           qs = qs.replace(/(^|&)sort=[^&]*/, "");
           qs += `&sort=${encodeURIComponent(cs.key)}&dir=${cs.dir}`;
         }
-        const res = await fetch(`/api/class-actions/documents?${qs}`);
+        const res = await fetch(`/api/class-actions/documents?${qs}`, {
+          signal: controller.signal,
+        });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const json = (await res.json()) as CasesListResponse;
+        if (controller.signal.aborted) return;
         setData(json);
       } catch (e) {
+        if (controller.signal.aborted || (e instanceof Error && e.name === "AbortError")) return;
         console.error(e);
         setError("שגיאה בטעינת התובענות. נסו שוב מאוחר יותר.");
         setData(null);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     },
     [],

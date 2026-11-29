@@ -62,6 +62,8 @@ export async function proofreadBatch(
       response_format: { type: "json_object" },
       temperature: 0.1,
     }),
+    // A stalled OpenAI throws instead of holding the request for minutes.
+    signal: AbortSignal.timeout(60_000),
   });
 
   if (!res.ok) {

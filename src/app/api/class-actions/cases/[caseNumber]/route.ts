@@ -7,6 +7,13 @@ import {
   fetchAllUpstreamClassActions,
   stripClassActionUrls,
 } from "@/lib/class-actions-upstream";
+import { rateLimit, getClientIp } from "@/lib/rate-limit";
+
+// Real case numbers look like "12345-01-20" (11 chars). The upstream filter is
+// substring-based, so a one- or two-character value would match (and page
+// through) a large part of the corpus.
+const MIN_CASE_NUMBER_LENGTH = 5;
+const MAX_CASE_NUMBER_LENGTH = 64;
 
 // Returns a single grouped case by its case_number. Used by the dedicated
 // detail page (/class-actions/<case_number>). Re-derives the same grouping +
@@ -65,7 +72,7 @@ function groupSingleCase(
 }
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ caseNumber: string }> },
 ) {
   const apiKey = process.env.CLASS_ACTION_API_KEY;
@@ -73,15 +80,29 @@ export async function GET(
     return NextResponse.json({ error: "API not configured" }, { status: 503 });
   }
 
+  // Each miss is a live TAG-IT query; a visitor opens a handful of cases a
+  // minute.
+  const limited = rateLimit(`class-action-case:${getClientIp(req)}`, { limit: 30, windowMs: 60_000 });
+  if (limited) return limited;
+
+  // Next already decodes dynamic params; decoding again turned "%25E0" into a
+  // URIError (500) and would mis-read any case number containing "%".
   const { caseNumber: rawCaseNumber } = await params;
-  const caseNumber = decodeURIComponent(rawCaseNumber).trim();
+  const caseNumber = rawCaseNumber.trim();
   if (!caseNumber) {
     return NextResponse.json({ error: "Missing caseNumber" }, { status: 400 });
+  }
+  if (
+    caseNumber.length < MIN_CASE_NUMBER_LENGTH ||
+    caseNumber.length > MAX_CASE_NUMBER_LENGTH
+  ) {
+    return NextResponse.json({ error: "Invalid caseNumber" }, { status: 400 });
   }
 
   // Hit the upstream with the case_number filter — this returns only the
   // documents for this specific case, so it's a small response regardless of
-  // corpus size.
+  // corpus size. The helper bounds each upstream page with its own 20s
+  // timeout (UPSTREAM_TIMEOUT_MS) when no signal is passed.
   const rawItems = await fetchAllUpstreamClassActions({
     filters: { case_number: caseNumber },
   });

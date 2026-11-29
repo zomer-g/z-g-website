@@ -221,6 +221,10 @@ ${contentBlock}${focusBlock}
       responseMimeType: "application/json",
       temperature: 0.4,
     },
+  }, {
+    // Large whole-site prompt, so a longer budget than the draft endpoint, but
+    // still bounded instead of hanging on a stalled Gemini.
+    timeout: 120_000,
   });
 
   const result = await model.generateContent(userPrompt);

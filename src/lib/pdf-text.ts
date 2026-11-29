@@ -57,31 +57,49 @@ export interface PdfText {
   totalPages: number;
 }
 
-export async function extractPdfText(data: Uint8Array): Promise<PdfText> {
-  const pdf = await getDocumentProxy(data);
-  const pages: string[] = [];
-  for (let p = 1; p <= pdf.numPages; p++) {
-    const page = await pdf.getPage(p);
-    const content = await page.getTextContent();
-    const items: Item[] = [];
-    for (const raw of content.items) {
-      if (!("str" in raw) || raw.str.trim() === "") continue;
-      items.push({
-        s: raw.str,
-        x: raw.transform[4],
-        y: raw.transform[5],
-        w: raw.width,
-        h: Math.abs(raw.transform[3]) || 10,
-      });
-    }
-    const lines: { y: number; items: Item[] }[] = [];
-    for (const it of items) {
-      const line = lines.find((l) => Math.abs(l.y - it.y) < Math.max(2, it.h * 0.4));
-      if (line) line.items.push(it);
-      else lines.push({ y: it.y, items: [it] });
-    }
-    lines.sort((a, b) => b.y - a.y);
-    pages.push(lines.map((l) => joinLine(l.items)).join("\n"));
+// Parsing holds the whole document (and pdf.js's object graph for it) in
+// memory, so larger files are refused outright on a 256MB heap.
+export const MAX_PDF_BYTES = 20 * 1024 * 1024;
+
+export class PdfTooLargeError extends Error {
+  constructor(public size: number) {
+    super(`PDF is ${size} bytes, over the ${MAX_PDF_BYTES}-byte limit`);
   }
-  return { pages, totalPages: pdf.numPages };
+}
+
+export async function extractPdfText(data: Uint8Array): Promise<PdfText> {
+  if (data.byteLength > MAX_PDF_BYTES) throw new PdfTooLargeError(data.byteLength);
+  const pdf = await getDocumentProxy(data);
+  try {
+    const pages: string[] = [];
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const page = await pdf.getPage(p);
+      const content = await page.getTextContent();
+      const items: Item[] = [];
+      for (const raw of content.items) {
+        if (!("str" in raw) || raw.str.trim() === "") continue;
+        items.push({
+          s: raw.str,
+          x: raw.transform[4],
+          y: raw.transform[5],
+          w: raw.width,
+          h: Math.abs(raw.transform[3]) || 10,
+        });
+      }
+      const lines: { y: number; items: Item[] }[] = [];
+      for (const it of items) {
+        const line = lines.find((l) => Math.abs(l.y - it.y) < Math.max(2, it.h * 0.4));
+        if (line) line.items.push(it);
+        else lines.push({ y: it.y, items: [it] });
+      }
+      lines.sort((a, b) => b.y - a.y);
+      pages.push(lines.map((l) => joinLine(l.items)).join("\n"));
+    }
+    return { pages, totalPages: pdf.numPages };
+  } finally {
+    // Frees pdf.js's per-document state (fonts, page objects, worker port)
+    // now instead of whenever the GC gets to it.
+    // (PDFDocumentProxy.destroy() just forwards to this; unpdf's types omit it.)
+    await pdf.loadingTask.destroy().catch(() => {});
+  }
 }

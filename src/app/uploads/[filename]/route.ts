@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { readFile } from "fs/promises";
+import { readFile, stat } from "fs/promises";
 import path from "path";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
@@ -34,24 +34,52 @@ function notFound() {
   return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
 }
 
+/**
+ * True when the client's If-None-Match already names this ETag. Handles a
+ * comma-separated list, weak (W/) validators and "*".
+ */
+function etagMatches(req: NextRequest, etag: string): boolean {
+  const header = req.headers.get("if-none-match");
+  if (!header) return false;
+  return header
+    .split(",")
+    .map((t) => t.trim().replace(/^W\//, ""))
+    .some((t) => t === "*" || t === etag);
+}
+
+function cacheControl(isPrivate: boolean): string {
+  // Short on purpose: an admin can hide a file at any time (/admin/files),
+  // and a year-long immutable copy would outlive that. A hidden file that
+  // an admin is viewing must not land in any shared cache at all.
+  return isPrivate ? "private, no-store" : "public, max-age=3600";
+}
+
+function notModified(etag: string, isPrivate: boolean) {
+  return new Response(null, {
+    status: 304,
+    headers: { ETag: etag, "Cache-Control": cacheControl(isPrivate) },
+  });
+}
+
 function fileResponse(
   data: Uint8Array<ArrayBuffer>,
   contentType: string,
   filename: string,
   isPrivate: boolean,
+  etag: string,
 ) {
+  // The bytes go to Response as-is: wrapping them in a new Uint8Array would
+  // copy the whole file (up to 10MB) again on every request.
   return new Response(data, {
     status: 200,
     headers: {
       "Content-Type": contentType,
+      ETag: etag,
       // next.config.ts sets this site-wide too; repeated here so an image
       // upload can never be sniffed into HTML even if that config changes.
       "X-Content-Type-Options": "nosniff",
       "Content-Length": String(data.length),
-      // Short on purpose: an admin can hide a file at any time (/admin/files),
-      // and a year-long immutable copy would outlive that. A hidden file that
-      // an admin is viewing must not land in any shared cache at all.
-      "Cache-Control": isPrivate ? "private, no-store" : "public, max-age=3600",
+      "Cache-Control": cacheControl(isPrivate),
       "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(filename)}`,
       // An SVG is a document that can run script, and this is the site's own
       // origin: opened directly, it must not be able to act as the site.
@@ -78,7 +106,7 @@ async function isPrivateAndNotAdmin(filename: string): Promise<{ isPrivate: bool
 }
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ filename: string }> },
 ) {
   const { filename } = await params;
@@ -97,12 +125,23 @@ export async function GET(
   if (deny) return notFound();
 
   try {
-    const stored = await prisma.uploadedFile.findUnique({
-      where: { filename },
-      select: { data: true, mimeType: true },
-    });
-    if (stored) {
-      return fileResponse(new Uint8Array(stored.data), stored.mimeType, filename, isPrivate);
+    // Metadata first, so a revalidation that ends in 304 never loads the
+    // bytes into this process. The ETag is a hash of the content computed in
+    // Postgres: rows ARE updated in place (src/lib/upload-replace.ts), so size
+    // or creation time would keep serving a replaced PDF from cache.
+    const rows = await prisma.$queryRaw<{ h: string }[]>`
+      SELECT md5(data) AS h FROM uploaded_files WHERE filename = ${filename}`;
+    const meta = rows[0];
+    if (meta) {
+      const etag = `"u-${meta.h}"`;
+      if (etagMatches(req, etag)) return notModified(etag, isPrivate);
+      const stored = await prisma.uploadedFile.findUnique({
+        where: { filename },
+        select: { data: true, mimeType: true },
+      });
+      if (stored) {
+        return fileResponse(stored.data, stored.mimeType, filename, isPrivate, etag);
+      }
     }
   } catch (err) {
     // A database hiccup should not hide a file that is also on disk.
@@ -117,8 +156,12 @@ export async function GET(
     return notFound();
   }
 
-  let data: Buffer;
+  let data: Buffer<ArrayBuffer>;
+  let etag: string;
   try {
+    const st = await stat(filePath);
+    etag = `"d-${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
+    if (etagMatches(req, etag)) return notModified(etag, isPrivate);
     data = await readFile(filePath);
   } catch {
     return notFound();
@@ -126,9 +169,10 @@ export async function GET(
 
   const ext = path.extname(filePath).toLowerCase();
   return fileResponse(
-    new Uint8Array(data),
+    data,
     CONTENT_TYPES[ext] ?? "application/octet-stream",
     filename,
     isPrivate,
+    etag,
   );
 }

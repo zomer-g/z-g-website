@@ -2,7 +2,7 @@ import { readFile } from "fs/promises";
 import path from "path";
 import { prisma } from "@/lib/prisma";
 import { getPrivateFiles } from "@/lib/private-files";
-import { extractPdfText, type PdfText } from "@/lib/pdf-text";
+import { extractPdfText, MAX_PDF_BYTES, type PdfText } from "@/lib/pdf-text";
 
 /**
  * Data layer for the site-content MCP server (/api/mcp/site).
@@ -776,6 +776,9 @@ export async function listDocuments(ref?: string, type?: string): Promise<Docume
 const TEXT_CACHE_MAX = 40;
 const textCache = new Map<string, { size: number | null; text: PdfText }>();
 
+type ParseOutcome = { size: number | null; text: PdfText } | "missing" | "too-large";
+const parsesInFlight = new Map<string, Promise<ParseOutcome>>();
+
 function cacheText(name: string, entry: { size: number | null; text: PdfText }) {
   textCache.delete(name);
   textCache.set(name, entry);
@@ -846,12 +849,31 @@ export async function getDocumentText(
     return { ok: false, error: `רק קובצי PDF נתמכים. קישור: ${doc.url}` };
   }
 
+  const tooLarge = {
+    ok: false as const,
+    error: `הקובץ גדול מכדי לחלץ ממנו טקסט (מעל ${MAX_PDF_BYTES / (1024 * 1024)}MB). קישור: ${doc.url}`,
+  };
   const size = await storedSize(doc.id);
+  if (size !== null && size > MAX_PDF_BYTES) return tooLarge;
   let cached = textCache.get(doc.id);
   if (!cached || cached.size !== size) {
-    const data = await readHostedFile(doc.id);
-    if (!data) return { ok: false, error: "הקובץ לא נמצא בשרת." };
-    cached = { size, text: await extractPdfText(data) };
+    // Concurrent requests for the same file share one read + parse instead of
+    // each holding its own copy of the document in memory.
+    const key = `${doc.id}:${size}`;
+    let pending = parsesInFlight.get(key);
+    if (!pending) {
+      pending = (async (): Promise<ParseOutcome> => {
+        const data = await readHostedFile(doc.id);
+        if (!data) return "missing";
+        if (data.byteLength > MAX_PDF_BYTES) return "too-large";
+        return { size, text: await extractPdfText(data) };
+      })().finally(() => parsesInFlight.delete(key));
+      parsesInFlight.set(key, pending);
+    }
+    const outcome = await pending;
+    if (outcome === "missing") return { ok: false, error: "הקובץ לא נמצא בשרת." };
+    if (outcome === "too-large") return tooLarge;
+    cached = outcome;
   }
   cacheText(doc.id, cached);
   const parsed = cached.text;

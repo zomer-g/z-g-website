@@ -31,8 +31,19 @@ function contentDisposition(filename: string): string {
   return `inline; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }
 
+// True when the client's If-None-Match already names this ETag (handles a
+// comma-separated list, weak W/ validators and "*").
+function etagMatches(req: NextRequest, etag: string): boolean {
+  const header = req.headers.get("if-none-match");
+  if (!header) return false;
+  return header
+    .split(",")
+    .map((t) => t.trim().replace(/^W\//, ""))
+    .some((t) => t === "*" || t === etag);
+}
+
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   ctx: { params: Promise<{ mediaId: string }> },
 ) {
   const { mediaId } = await ctx.params;
@@ -40,13 +51,25 @@ export async function GET(
   if ("response" in gate) return gate.response;
   const { media } = gate;
 
-  // Stream the buffer. For our sizes (single attachments well under
-  // 50MB), a Uint8Array body is plenty efficient and avoids the
-  // ReadableStream ergonomics.
-  return new NextResponse(new Uint8Array(media.data), {
+  // Media rows are written once at import and never updated, so id + size
+  // identify the bytes.
+  const etag = `"wa-${media.id}-${media.size.toString(16)}"`;
+  if (etagMatches(req, etag)) {
+    return new NextResponse(null, {
+      status: 304,
+      headers: { ETag: etag, "Cache-Control": "private, no-store" },
+    });
+  }
+
+  // Hand the Buffer to the response as-is: wrapping it in a new Uint8Array
+  // copied the whole file (video up to 100MB) once more per request.
+  // (Buffer.from never returns a SharedArrayBuffer-backed buffer, so the
+  // narrower type is sound.)
+  return new NextResponse(media.data as Buffer<ArrayBuffer>, {
     status: 200,
     headers: {
       "Content-Type": media.mimeType || "application/octet-stream",
+      ETag: etag,
       "Content-Length": String(media.size),
       "Content-Disposition": contentDisposition(media.filename),
       "Cache-Control": "private, no-store",

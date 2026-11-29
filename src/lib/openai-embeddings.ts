@@ -20,7 +20,15 @@ export class OpenAIEmbeddingsError extends Error {
   }
 }
 
-export async function embedTexts(inputs: string[]): Promise<number[][]> {
+// Batch embeddings (ingest) get 30s; a search query gets 10s (see embedQuery),
+// so a stalled OpenAI throws quickly and search falls back to text matching.
+const INGEST_EMBED_TIMEOUT_MS = 30_000;
+const QUERY_EMBED_TIMEOUT_MS = 10_000;
+
+export async function embedTexts(
+  inputs: string[],
+  timeoutMs: number = INGEST_EMBED_TIMEOUT_MS,
+): Promise<number[][]> {
   if (inputs.length === 0) return [];
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
@@ -34,6 +42,7 @@ export async function embedTexts(inputs: string[]): Promise<number[][]> {
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({ input: inputs, model: EMBED_MODEL }),
+    signal: AbortSignal.timeout(timeoutMs),
   });
 
   if (!res.ok) {
@@ -50,8 +59,8 @@ export async function embedTexts(inputs: string[]): Promise<number[][]> {
   return ordered.map((d) => d.embedding);
 }
 
-export async function embedText(input: string): Promise<number[]> {
-  const [v] = await embedTexts([input]);
+export async function embedText(input: string, timeoutMs?: number): Promise<number[]> {
+  const [v] = await embedTexts([input], timeoutMs);
   return v;
 }
 
@@ -71,7 +80,7 @@ let inflightQueryEmbeds = new Map<string, Promise<number[]>>();
 
 export async function embedQuery(query: string): Promise<number[]> {
   const key = query.trim();
-  if (!key) return embedText(key);
+  if (!key) return embedText(key, QUERY_EMBED_TIMEOUT_MS);
 
   const hit = queryCache.get(key);
   if (hit && Date.now() - hit.ts < QUERY_CACHE_TTL_MS) {
@@ -85,7 +94,7 @@ export async function embedQuery(query: string): Promise<number[]> {
   const existing = inflightQueryEmbeds.get(key);
   if (existing) return existing;
 
-  const p = embedText(key)
+  const p = embedText(key, QUERY_EMBED_TIMEOUT_MS)
     .then((vector) => {
       queryCache.set(key, { vector, ts: Date.now() });
       while (queryCache.size > QUERY_CACHE_MAX) {

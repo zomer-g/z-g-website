@@ -87,6 +87,18 @@ function clientIdFromBasic(req: NextRequest): string | null {
 }
 
 export async function POST(req: NextRequest) {
+  // Any unexpected failure (a DB lookup or the issuing transaction) becomes a
+  // spec-shaped, retryable OAuth error instead of a non-JSON 500: some clients
+  // discard their refresh token on a 500 and force the user to sign in again.
+  try {
+    return await handleTokenRequest(req);
+  } catch (err) {
+    console.error("[mcp/token] unexpected failure:", err);
+    return jsonError("temporarily_unavailable", "please retry", 503);
+  }
+}
+
+async function handleTokenRequest(req: NextRequest) {
   let body: Record<string, string>;
   try {
     body = await parseBody(req);

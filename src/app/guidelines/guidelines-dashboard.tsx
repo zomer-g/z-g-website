@@ -486,9 +486,13 @@ export function GuidelinesDashboard() {
   // True while the server reports the corpus is still loading after a restart.
   const [warming, setWarming] = useState(false);
   const warmingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // AbortController — cancel the in-flight request when a newer one starts,
+  // so a slow older response can never overwrite a newer one.
+  const abortRef = useRef<AbortController | null>(null);
   useEffect(
     () => () => {
       if (warmingTimer.current) clearTimeout(warmingTimer.current);
+      abortRef.current?.abort();
     },
     [],
   );
@@ -506,6 +510,16 @@ export function GuidelinesDashboard() {
       cs: { key: string; dir: SortDir } | null,
       attempt = 0,
     ) => {
+      abortRef.current?.abort();
+      // A pending warming retry belongs to the older search — drop it.
+      if (warmingTimer.current) {
+        clearTimeout(warmingTimer.current);
+        warmingTimer.current = null;
+      }
+      const controller = new AbortController();
+      abortRef.current = controller;
+      let retryScheduled = false;
+
       setLoading(true);
       setError(null);
       try {
@@ -523,16 +537,19 @@ export function GuidelinesDashboard() {
         const url = hasQuery
           ? `/api/guidelines/search?${qs}`
           : `/api/guidelines/documents?${qs}`;
-        const res = await fetch(url);
+        const res = await fetch(url, { signal: controller.signal });
 
         // 503 + warming means the corpus is still loading upstream after a
         // restart — not a failure. Keep the spinner up and retry rather than
         // showing an error the reader can do nothing about.
         if (res.status === 503) {
           const body = await res.json().catch(() => null);
+          if (controller.signal.aborted) return;
           if (body?.warming && attempt < WARMING_MAX_ATTEMPTS) {
             setWarming(true);
+            retryScheduled = true;
             warmingTimer.current = setTimeout(() => {
+              warmingTimer.current = null;
               void fetchData(f, s, uf, cs, attempt + 1);
             }, WARMING_RETRY_MS);
             return; // stay in the loading state; the retry resolves it
@@ -548,14 +565,16 @@ export function GuidelinesDashboard() {
           throw new Error(body?.error || `HTTP ${res.status}`);
         }
         const json = (await res.json()) as SearchResponse;
+        if (controller.signal.aborted) return;
         setWarming(false);
         setData(json);
       } catch (e) {
+        if (controller.signal.aborted || (e instanceof Error && e.name === "AbortError")) return;
         console.error(e);
         setError(e instanceof Error ? e.message : "שגיאה בטעינת ההנחיות.");
         setData(null);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted && !retryScheduled) setLoading(false);
       }
     },
     [],

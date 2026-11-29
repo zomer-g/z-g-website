@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readJsonBody } from "@/lib/request-body";
+import { rateLimit } from "@/lib/rate-limit";
 import { prisma } from "@/lib/prisma";
 import { hashToken, originFromRequest } from "@/lib/mcp-oauth";
 import { matchSharedToken } from "@/lib/mcp-shared-token";
@@ -224,6 +225,14 @@ function detectClause(query: string): string | null {
   return /^\d/.test(ref) ? ref : null;
 }
 
+// Fire-and-forget: a failed (or slow) usage write must never block or fail a
+// good answer. Errors are logged and swallowed.
+function logUsage(email: string, tool: string, query: string | null, resultCount: number) {
+  prisma.mcpUsage
+    .create({ data: { email, tool, query, resultCount } })
+    .catch((err) => console.error("[mcp/foi-guide] usage log failed:", err));
+}
+
 async function callFoiGuideSearch(args: FoiGuideSearchArgs, email: string) {
   const query = typeof args.query === "string" ? args.query.trim() : "";
   if (!query) {
@@ -243,14 +252,7 @@ async function callFoiGuideSearch(args: FoiGuideSearchArgs, email: string) {
     const detail = await getExamplesByClause(clause);
     const total = detail.reduce((n, s) => n + s.examples.length, 0);
     if (total > 0) {
-      await prisma.mcpUsage.create({
-        data: {
-          email,
-          tool: "foi_guide_search→examples_by_section",
-          query,
-          resultCount: total,
-        },
-      });
+      logUsage(email, "foi_guide_search→examples_by_section", query, total);
       return renderExamplesResult(clause, detail, /*viaSearch*/ true);
     }
   }
@@ -259,14 +261,7 @@ async function callFoiGuideSearch(args: FoiGuideSearchArgs, email: string) {
 
   const response = await searchFoiGuide(query, { topK });
 
-  await prisma.mcpUsage.create({
-    data: {
-      email,
-      tool: "foi_guide_search",
-      query,
-      resultCount: response.resultCount,
-    },
-  });
+  logUsage(email, "foi_guide_search", query, response.resultCount);
 
   // Build a human-readable Markdown rendering for clients that surface text
   // (most chat UIs do). The structured JSON is also returned so tool-using
@@ -294,9 +289,7 @@ const OUTCOME_LABEL: Record<string, string> = {
 
 async function callListSections(email: string) {
   const sections = await listLawSections();
-  await prisma.mcpUsage.create({
-    data: { email, tool: "foi_list_sections", query: null, resultCount: sections.length },
-  });
+  logUsage(email, "foi_list_sections", null, sections.length);
   const lines = ["# סעיפי חוק עם דוגמאות שהוכרעו במדריך חופש המידע", ""];
   for (const s of sections) {
     lines.push(`- **${s.sectionRef}** — ${s.heading} (${s.exampleCount} דוגמאות) — ${s.chapterUrl}`);
@@ -389,9 +382,7 @@ async function callExamplesBySection(args: FoiExamplesArgs, email: string) {
   }
   const sections = await getExamplesByClause(clause);
   const total = sections.reduce((n, s) => n + s.examples.length, 0);
-  await prisma.mcpUsage.create({
-    data: { email, tool: "foi_examples_by_section", query: clause, resultCount: total },
-  });
+  logUsage(email, "foi_examples_by_section", clause, total);
   return renderExamplesResult(clause, sections, /*viaSearch*/ false);
 }
 
@@ -563,11 +554,7 @@ async function handleRpc(
         }
       } catch (err) {
         console.error(`tools/call ${params.name} failed:`, err);
-        return rpcError(
-          req.id,
-          -32000,
-          err instanceof Error ? err.message : "internal error",
-        );
+        return rpcError(req.id, -32000, "internal error");
       }
     }
 
@@ -598,6 +585,7 @@ function methodIsPublic(method: string): boolean {
 
 const MAX_RPC_BATCH = 20;
 const MAX_RPC_BODY_BYTES = 256 * 1024;
+const TOOLS_CALL_PER_MIN = 60;
 
 export async function POST(req: NextRequest) {
   const ua = req.headers.get("user-agent") ?? "<none>";
@@ -633,14 +621,30 @@ export async function POST(req: NextRequest) {
 
   let authEmail: string | null = null;
   if (!allPublic) {
-    const auth = await authenticate(req);
+    // authenticate() reads the DB; when it is down, answer with a JSON-RPC
+    // error and 503 (retryable) rather than a generic HTML 500.
+    let auth: { email: string } | null;
+    try {
+      auth = await authenticate(req);
+    } catch (err) {
+      console.error("[mcp/foi-guide] auth lookup failed:", err);
+      return NextResponse.json(
+        rpcError(null, -32603, "Service temporarily unavailable"),
+        { status: 503 },
+      );
+    }
     if (!auth) return challenge401(req);
     authEmail = auth.email;
   } else if (authHeader) {
     // Even on a public method, if a token was sent we try to use it so
-    // usage tracking can attribute the call.
-    const auth = await authenticate(req);
-    authEmail = auth?.email ?? null;
+    // usage tracking can attribute the call. These methods don't need auth,
+    // so a DB failure here just leaves the call unattributed.
+    try {
+      const auth = await authenticate(req);
+      authEmail = auth?.email ?? null;
+    } catch (err) {
+      console.error("[mcp/foi-guide] auth lookup failed (public method):", err);
+    }
   }
 
   console.error(
@@ -651,6 +655,7 @@ export async function POST(req: NextRequest) {
   const isBatch = Array.isArray(body);
 
   const responses: JsonRpcResponse[] = [];
+  let rateLimited = false;
   for (const r of requests) {
     if (!r || r.jsonrpc !== "2.0" || typeof r.method !== "string") {
       responses.push(rpcError(null, -32600, "Invalid Request"));
@@ -663,6 +668,21 @@ export async function POST(req: NextRequest) {
       );
       continue;
     }
+    // Per-user cap on tools/call, counted per batch item: each call can hit
+    // the paid embedding API and reads the guide.
+    if (r.method === "tools/call" && authEmail) {
+      const limited = rateLimit(`mcp-foi:${authEmail}`, {
+        limit: TOOLS_CALL_PER_MIN,
+        windowMs: 60_000,
+      });
+      if (limited) {
+        rateLimited = true;
+        responses.push(
+          rpcError(r.id, -32000, "Rate limit exceeded. Please try again later."),
+        );
+        continue;
+      }
+    }
     const res = await handleRpc(r, authEmail ?? "");
     if (res) responses.push(res);
   }
@@ -670,6 +690,13 @@ export async function POST(req: NextRequest) {
   // If every request was a notification, return 202 with no body.
   if (responses.length === 0) {
     return new NextResponse(null, { status: 202 });
+  }
+
+  if (!isBatch && rateLimited) {
+    return NextResponse.json(responses[0], {
+      status: 429,
+      headers: { "Retry-After": "60" },
+    });
   }
 
   return NextResponse.json(isBatch ? responses : responses[0]);

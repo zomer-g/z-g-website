@@ -477,6 +477,8 @@ function FilterPanel({ options, filters, onChange, onClear }: {
 
 // ── Main Dashboard ──
 
+const LOAD_ERROR = "שגיאה בטעינת הנתונים. נסו שוב מאוחר יותר.";
+
 export function SanegoriaDashboard({ disclaimerParagraphs = [] }: { disclaimerParagraphs?: string[] } = {}) {
   const [options, setOptions] = useState<SanegoriaFilterOptions | null>(null);
   const [data, setData] = useState<SanegoriaData | null>(null);
@@ -489,13 +491,26 @@ export function SanegoriaDashboard({ disclaimerParagraphs = [] }: { disclaimerPa
     fetch("/api/sanegoria?filters=1")
       .then(r => r.json())
       .then(setOptions)
-      .catch(e => setError(String(e)));
+      .catch(e => {
+        console.error(e);
+        setError(LOAD_ERROR);
+      });
   }, []);
 
   // Load data when filters change (debounced 500ms)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // AbortController — cancel the in-flight request when a newer one starts,
+  // so a slow older response can never overwrite a newer one (and abort on
+  // unmount).
+  const abortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => abortRef.current?.abort(), []);
+
   const loadData = useCallback(async (f: Record<string, any>) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
     try {
       const params = new URLSearchParams();
@@ -506,14 +521,19 @@ export function SanegoriaDashboard({ disclaimerParagraphs = [] }: { disclaimerPa
       if (f.sole && f.sole !== "all") params.set("sole", f.sole);
       if (f.offenses?.length) f.offenses.forEach((o: string) => params.append("offense", o));
 
-      const res = await fetch(`/api/sanegoria?${params}`);
-      if (!res.ok) throw new Error(await res.text());
-      setData(await res.json());
+      const res = await fetch(`/api/sanegoria?${params}`, { signal: controller.signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      if (controller.signal.aborted) return;
+      setData(json);
       setError(null);
     } catch (e) {
-      setError(String(e));
+      if (controller.signal.aborted || (e instanceof Error && e.name === "AbortError")) return;
+      // Never show the raw response (it can be an HTML error page).
+      console.error(e);
+      setError(LOAD_ERROR);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, []);
 
@@ -530,7 +550,18 @@ export function SanegoriaDashboard({ disclaimerParagraphs = [] }: { disclaimerPa
   const handleClear = () => setFilters({});
 
   if (error && !data) {
-    return <div className="text-center py-20 text-muted">{error}</div>;
+    return (
+      <div className="text-center py-20 text-muted">
+        <div>{error}</div>
+        <button
+          type="button"
+          onClick={() => loadData(filters)}
+          className="mt-4 px-4 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
+        >
+          נסה שוב
+        </button>
+      </div>
+    );
   }
 
   return (

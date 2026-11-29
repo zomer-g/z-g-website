@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 
 const WIKISOURCE_API = "https://he.wikisource.org/w/api.php";
+// A stalled Wikisource throws into the catch below instead of hanging.
+const WIKISOURCE_TIMEOUT_MS = 20_000;
 
 /* ── Helper: strip HTML tags to plain text ── */
 function stripHtml(html: string): string {
@@ -39,7 +41,7 @@ export async function GET(req: NextRequest) {
       if (!q) return NextResponse.json({ results: [] });
 
       const url = `${WIKISOURCE_API}?action=opensearch&search=${encodeURIComponent(q)}&limit=15&namespace=0&format=json`;
-      const res = await fetch(url);
+      const res = await fetch(url, { signal: AbortSignal.timeout(WIKISOURCE_TIMEOUT_MS) });
       const data = await res.json();
 
       // opensearch returns [query, titles[], descriptions[], urls[]]
@@ -60,7 +62,7 @@ export async function GET(req: NextRequest) {
       if (!page) return NextResponse.json({ error: "חסר פרמטר page" }, { status: 400 });
 
       const url = `${WIKISOURCE_API}?action=parse&page=${encodeURIComponent(page)}&prop=sections&format=json`;
-      const res = await fetch(url);
+      const res = await fetch(url, { signal: AbortSignal.timeout(WIKISOURCE_TIMEOUT_MS) });
       const data = await res.json();
 
       if (data.error) {
@@ -92,7 +94,7 @@ export async function GET(req: NextRequest) {
       }
 
       const url = `${WIKISOURCE_API}?action=parse&page=${encodeURIComponent(page)}&prop=text&section=${encodeURIComponent(section)}&format=json`;
-      const res = await fetch(url);
+      const res = await fetch(url, { signal: AbortSignal.timeout(WIKISOURCE_TIMEOUT_MS) });
       const data = await res.json();
 
       if (data.error) {

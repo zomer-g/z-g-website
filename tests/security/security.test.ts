@@ -859,7 +859,11 @@ test("#10b uploads: GUEST request for a hidden file is 404", async () => {
 test("#10c uploads: ADMIN can still open a hidden file, uncacheable", async () => {
   state.session = ADMIN;
   state.privateFiles = new Set(["secret.pdf"]);
-  state.impl = { uploadedFile: { findUnique: () => ({ data: pdfBytes(), mimeType: "application/pdf" }) } };
+  state.impl = {
+    uploadedFile: { findUnique: () => ({ data: pdfBytes(), mimeType: "application/pdf" }) },
+    // The ETag lookup (md5 of the content, computed in Postgres).
+    $queryRaw: { "": () => [{ h: "0123456789abcdef0123456789abcdef" }] },
+  };
   const { GET } = await import("@/app/uploads/[filename]/route");
   const res = await GET(jsonReq("https://z-g.co.il/uploads/secret.pdf"), fileCtx("secret.pdf"));
   assert.equal(res.status, 200);
@@ -869,7 +873,11 @@ test("#10c uploads: ADMIN can still open a hidden file, uncacheable", async () =
 test("#10d regression: a public file is still served to anonymous with a public cache", async () => {
   state.session = null;
   state.privateFiles = new Set(["secret.pdf"]);
-  state.impl = { uploadedFile: { findUnique: () => ({ data: pdfBytes(), mimeType: "application/pdf" }) } };
+  state.impl = {
+    uploadedFile: { findUnique: () => ({ data: pdfBytes(), mimeType: "application/pdf" }) },
+    // The ETag lookup (md5 of the content, computed in Postgres).
+    $queryRaw: { "": () => [{ h: "0123456789abcdef0123456789abcdef" }] },
+  };
   const { GET } = await import("@/app/uploads/[filename]/route");
   const res = await GET(jsonReq("https://z-g.co.il/uploads/public.pdf"), fileCtx("public.pdf"));
   assert.equal(res.status, 200);

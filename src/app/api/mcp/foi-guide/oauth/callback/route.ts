@@ -142,6 +142,11 @@ interface GoogleUserInfo {
   sub?: string;
 }
 
+// Google calls must not hang the callback (and a request slot) indefinitely.
+const GOOGLE_FETCH_TIMEOUT_MS = 10_000;
+
+// Returns null when Google answers but doesn't vouch for the email; throws
+// when Google can't be reached (network error, timeout, malformed reply).
 async function fetchGoogleEmail(
   code: string,
   redirectUri: string,
@@ -160,6 +165,7 @@ async function fetchGoogleEmail(
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: params.toString(),
+    signal: AbortSignal.timeout(GOOGLE_FETCH_TIMEOUT_MS),
   });
   if (!tokRes.ok) {
     console.error("Google token exchange failed:", await tokRes.text());
@@ -170,10 +176,12 @@ async function fetchGoogleEmail(
 
   const uiRes = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
     headers: { Authorization: `Bearer ${tok.access_token}` },
+    signal: AbortSignal.timeout(GOOGLE_FETCH_TIMEOUT_MS),
   });
   if (!uiRes.ok) return null;
   const ui = (await uiRes.json()) as GoogleUserInfo;
-  if (!ui.email || ui.email_verified === false) return null;
+  // Require an explicit verified flag, as the site sign-in does (auth.ts).
+  if (!ui.email || ui.email_verified !== true) return null;
   return ui.email.toLowerCase();
 }
 
@@ -202,7 +210,17 @@ export async function GET(req: NextRequest) {
   }
 
   const redirectUri = `${originFromRequest(req)}${MCP_OAUTH_BASE_PATH}/callback`;
-  const email = await fetchGoogleEmail(googleCode, redirectUri);
+  let email: string | null;
+  try {
+    email = await fetchGoogleEmail(googleCode, redirectUri);
+  } catch (err) {
+    console.error("[mcp/callback] Google request failed:", err);
+    return errorPage(
+      "ההזדהות נכשלה",
+      "לא הצלחנו להתחבר ל-Google כרגע. נסה שוב בעוד רגע מהכלי שלך.",
+      502,
+    );
+  }
   if (!email) {
     return errorPage(
       "ההזדהות נכשלה",

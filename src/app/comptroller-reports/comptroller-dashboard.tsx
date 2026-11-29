@@ -404,6 +404,12 @@ export function ComptrollerDashboard() {
   const [userFilters, setUserFilters] = useState<Record<string, UserFilterValue>>({});
   const [configSort, setConfigSort] = useState<{ key: string; dir: SortDir } | null>(null);
 
+  // AbortController — cancel the in-flight request when a newer one starts,
+  // so a slow older response can never overwrite a newer one (and abort on
+  // unmount).
+  const abortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => abortRef.current?.abort(), []);
+
   const fetchData = useCallback(
     async (
       f: Filters,
@@ -411,6 +417,10 @@ export function ComptrollerDashboard() {
       uf: Record<string, UserFilterValue>,
       cs: { key: string; dir: SortDir } | null,
     ) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
       setLoading(true);
       setError(null);
       try {
@@ -425,19 +435,23 @@ export function ComptrollerDashboard() {
           )}`;
         }
         if (cs) qs += `&sort=${encodeURIComponent(cs.key)}&dir=${cs.dir}`;
-        const res = await fetch(`/api/comptroller-reports/documents?${qs}`);
+        const res = await fetch(`/api/comptroller-reports/documents?${qs}`, {
+          signal: controller.signal,
+        });
         if (!res.ok) {
           const body = await res.json().catch(() => null);
           throw new Error(body?.error || `HTTP ${res.status}`);
         }
         const json = (await res.json()) as SearchResponse;
+        if (controller.signal.aborted) return;
         setData(json);
       } catch (e) {
+        if (controller.signal.aborted || (e instanceof Error && e.name === "AbortError")) return;
         console.error(e);
         setError(e instanceof Error ? e.message : "שגיאה בטעינת הדוחות.");
         setData(null);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     },
     [],

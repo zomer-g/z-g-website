@@ -176,6 +176,9 @@ export async function fetchHtml(url: string): Promise<string> {
       Accept: "text/html,application/xhtml+xml",
     },
     cache: "no-store",
+    // A stalled chapter throws (and is counted as failed) instead of eating
+    // the ingest's whole time budget.
+    signal: AbortSignal.timeout(20_000),
   });
   if (!res.ok) {
     throw new Error(`fetch ${url} failed: HTTP ${res.status}`);

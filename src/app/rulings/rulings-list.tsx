@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { LegislationLink } from "@/types/content";
 import { LegislationMenu } from "@/components/ui/legislation-menu";
 import { ShareLinkButton } from "@/components/ui/share-link-button";
@@ -1961,6 +1961,12 @@ export function RulingsList({
     () => Object.keys(urlSeed.filters).length === 0,
   );
 
+  // AbortController — cancel the in-flight request when a newer one starts,
+  // so a slow older response can never overwrite a newer one (and abort on
+  // unmount).
+  const abortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => abortRef.current?.abort(), []);
+
   const fetchData = useCallback(
     async (
       cat: string,
@@ -1970,6 +1976,10 @@ export function RulingsList({
       sDir: SortDir,
       text: string,
     ) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
       setLoading(true);
       setError(null);
       try {
@@ -1999,16 +2009,20 @@ export function RulingsList({
           params.set("dir", sDir);
         }
         if (text) params.set("text", text);
-        const res = await fetch(`/api/rulings?${params.toString()}`);
+        const res = await fetch(`/api/rulings?${params.toString()}`, {
+          signal: controller.signal,
+        });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const json = (await res.json()) as RulingsResponse;
+        if (controller.signal.aborted) return;
         setData(json);
       } catch (e) {
+        if (controller.signal.aborted || (e instanceof Error && e.name === "AbortError")) return;
         console.error(e);
         setError("שגיאה בטעינת פסיקה. נסו שוב מאוחר יותר.");
         setData(null);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     },
     [],

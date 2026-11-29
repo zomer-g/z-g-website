@@ -90,6 +90,9 @@ export async function GET(req: NextRequest) {
     const res = await fetch(url, {
       headers: { "X-API-Key": apiKey, Accept: "application/json" },
       cache: "no-store",
+      // The schema body is small and read in full below (not streamed), so
+      // one timeout covers headers and body.
+      signal: AbortSignal.timeout(30_000),
     });
 
     const body = await res.text();

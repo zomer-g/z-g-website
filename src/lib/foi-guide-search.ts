@@ -5,6 +5,7 @@
 
 import { guardedScan, scanKey } from "@/lib/semantic-scan-guard";
 import { prisma } from "@/lib/prisma";
+import { tryConsumeBudget } from "@/lib/rate-limit";
 import type { Prisma } from "@/generated/prisma/client";
 import { embedQuery, EMBED_DIMS, OpenAIEmbeddingsError } from "@/lib/openai-embeddings";
 import {
@@ -361,8 +362,27 @@ export async function searchFoiGuide(
   const skipSemantic =
     !semanticEnabled || bareSingle || (multiTerm && substringHits.length > 0);
 
-  let semanticHits: ChunkHit[] = [];
+  // Same global spend ceiling on the OpenAI embedding call as
+  // /api/guidelines/search (shared "guidelines-embed" key, so the site and
+  // the MCP draw from one budget). When it is exhausted we degrade to
+  // substring-only rather than paying for another embedding. Reserve the unit
+  // only when we're actually about to embed.
+  const EMBED_BUDGET_PER_MIN = Number(process.env.GUIDELINES_EMBED_BUDGET_PER_MIN) || 120;
+  let budgetExceeded = false;
   if (!skipSemantic) {
+    budgetExceeded = !tryConsumeBudget("guidelines-embed", {
+      limit: EMBED_BUDGET_PER_MIN,
+      windowMs: 60_000,
+    });
+    if (budgetExceeded) {
+      console.warn(
+        `[foi-guide-search] embedding budget exhausted (${EMBED_BUDGET_PER_MIN}/min) — serving substring-only`,
+      );
+    }
+  }
+
+  let semanticHits: ChunkHit[] = [];
+  if (!skipSemantic && !budgetExceeded) {
     try {
       const flat = flattenForEmbedding(parsed);
       const vec = await embedQuery(flat);
