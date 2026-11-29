@@ -87,10 +87,16 @@ export async function GET(
   try {
     const { slug } = await params;
     const isDraft = req.nextUrl.searchParams.get("draft") === "true";
+    const isAdmin = (await auth())?.user?.role === "ADMIN";
 
-    const page = await ensurePageExists(slug);
+    // Only the admin editor may auto-create a row for a known slug; a public
+    // read never writes, and sees only a page whose status is PUBLISHED.
+    // (The public site reads page.content directly via getPageContent.)
+    const page = isAdmin
+      ? await ensurePageExists(slug)
+      : await prisma.page.findUnique({ where: { slug } });
 
-    if (!page) {
+    if (!page || (!isAdmin && page.status !== "PUBLISHED")) {
       return NextResponse.json(
         { error: "הדף לא נמצא" },
         { status: 404 }
@@ -99,8 +105,7 @@ export async function GET(
 
     // Draft content requires admin auth
     if (isDraft) {
-      const session = await auth();
-      if (session?.user?.role !== "ADMIN") {
+      if (!isAdmin) {
         return NextResponse.json(
           { error: "נדרשת הזדהות" },
           { status: 401 }

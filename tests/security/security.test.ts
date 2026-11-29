@@ -819,6 +819,10 @@ test("#T8h refresh: reuse of a rotated token works only inside the grace window"
   assert.equal(retry.status, 200, "a quick retry must not disconnect the user");
   const replay = await refreshExchange({ claimCount: 0, rotatedAt: new Date(Date.now() - 3_600_000) });
   assert.equal(replay.status, 400, "an old rotated token must be refused");
+  const family = (m: string) =>
+    state.dbCalls.some((c) => c.model === m && c.method === "deleteMany" &&
+      c.args[0]?.where?.email === "u@example.com" && c.args[0]?.where?.clientId === "c" && !c.args[0]?.where?.expiresAt);
+  assert.ok(family("mcpOauthAccessToken") && family("mcpOauthRefreshToken"), "a late replay must revoke the user's tokens on that client");
 });
 
 test("#T8d JsonLd: a </script> inside a value cannot close the script element", async () => {

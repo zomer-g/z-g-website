@@ -363,10 +363,21 @@ const CASE_SECTION: Record<string, string> = {
 
 let cache: { at: number; items: Loaded[] } | null = null;
 const CACHE_MS = 60_000;
+// Single-flight: concurrent cache misses share one load instead of each
+// running the full set of findMany queries.
+let inflight: Promise<Loaded[]> | null = null;
 
 async function loadContent(): Promise<Loaded[]> {
   if (cache && Date.now() - cache.at < CACHE_MS) return cache.items;
+  if (!inflight) {
+    inflight = buildContent().finally(() => {
+      inflight = null;
+    });
+  }
+  return inflight;
+}
 
+async function buildContent(): Promise<Loaded[]> {
   const [posts, blog, services, milon, media, pages, caseDocs, hidden] = await Promise.all([
     prisma.post.findMany({ where: { status: "PUBLISHED" }, orderBy: { publishedAt: "desc" } }),
     prisma.plilistPost.findMany({ where: { status: "PUBLISHED" }, orderBy: { publishedAt: "desc" } }),

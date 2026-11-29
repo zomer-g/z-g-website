@@ -362,6 +362,9 @@ export function ConditionalArrangementsDashboard({
   // The mount useEffect re-enables it if the URL turns out to have filters.
   const [loading, setLoading] = useState(!initialData);
   const [error, setError] = useState<string | null>(null);
+  // True once loading has given up (failed, or 503 retries exhausted), so the
+  // error line offers a manual retry instead of waiting forever.
+  const [showRetry, setShowRetry] = useState(false);
 
   // Facets (distinct districts + offenses) — fetched once on mount via the
   // /facets endpoint (cached server-side between syncs) or seeded from SSR.
@@ -373,7 +376,9 @@ export function ConditionalArrangementsDashboard({
   // AbortController — cancel the in-flight request when a newer one starts.
   const abortRef = useRef<AbortController | null>(null);
 
-  // Auto-retry timer for 503 "sync in progress" responses.
+  // Auto-retry timer for 503 "sync in progress" responses, capped at
+  // MAX_503_RETRIES (~2 minutes) so a stuck sync doesn't poll forever.
+  const MAX_503_RETRIES = 8;
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Flag: skip the first client-side fetch if SSR data is already correct.
@@ -381,7 +386,7 @@ export function ConditionalArrangementsDashboard({
   const skipFirstFetchRef = useRef(!!initialData);
 
   const fetchData = useCallback(
-    async (f: Filters, s: number, ord: SortOrder) => {
+    async (f: Filters, s: number, ord: SortOrder, attempt = 0) => {
       abortRef.current?.abort();
       // Clear any pending auto-retry before starting a new request.
       if (retryTimerRef.current) {
@@ -394,6 +399,7 @@ export function ConditionalArrangementsDashboard({
       setData(null);
       setLoading(true);
       setError(null);
+      setShowRetry(false);
       try {
         const res = await fetch(
           `/api/conditional-arrangements/records?${buildQs(f, s, ord)}`,
@@ -402,11 +408,16 @@ export function ConditionalArrangementsDashboard({
         if (res.status === 503) {
           // Initial DB sync is in progress — show friendly message and auto-retry.
           if (!controller.signal.aborted) {
-            setError("הנתונים נטענים לראשונה, אנא המתינו…");
             setLoading(false);
+            if (attempt >= MAX_503_RETRIES) {
+              setError("הנתונים עדיין לא זמינים. נסו שוב בעוד כמה דקות.");
+              setShowRetry(true);
+              return;
+            }
+            setError("הנתונים נטענים לראשונה, אנא המתינו…");
             retryTimerRef.current = setTimeout(() => {
               retryTimerRef.current = null;
-              fetchData(f, s, ord);
+              fetchData(f, s, ord, attempt + 1);
             }, 15_000);
           }
           return;
@@ -418,6 +429,7 @@ export function ConditionalArrangementsDashboard({
         if (e instanceof Error && e.name === "AbortError") return;
         console.error(e);
         setError("שגיאה בטעינת ההסדרים. נסו שוב מאוחר יותר.");
+        setShowRetry(true);
         setData(null);
       } finally {
         if (!controller.signal.aborted) setLoading(false);
@@ -659,7 +671,18 @@ export function ConditionalArrangementsDashboard({
           {loading ? (
             <span>בטעינה…</span>
           ) : error ? (
-            <span className="text-red-800">{error}</span>
+            <span className="text-red-800">
+              {error}
+              {showRetry && (
+                <button
+                  type="button"
+                  onClick={() => fetchData(filters, skip, sort)}
+                  className="ms-2 text-sm font-semibold underline"
+                >
+                  נסו שוב
+                </button>
+              )}
+            </span>
           ) : (
             <span>
               {total === 0

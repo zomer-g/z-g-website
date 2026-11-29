@@ -13,6 +13,7 @@
  *   guidelines            01:20 daily
  *   conditional arr.      04:30 Thursday
  *   FOI guide             02:40 Sunday (hash-skips unchanged chapters)
+ *   DB retention cleanup  03:50 Saturday (expired tokens/sessions, old logs)
  *
  * One job runs at a time, to keep the container's memory predictable. A job
  * that comes due while another runs waits in a queue that holds each job at
@@ -60,6 +61,13 @@ const ALL_JOBS: Job[] = [
     heapMb: 512,
     timeoutMin: 30,
     due: (d) => d.getUTCDay() === 0 && d.getUTCHours() === 2 && d.getUTCMinutes() === 40,
+  },
+  {
+    name: "db-retention",
+    args: ["scripts/db-retention-cleanup.ts"],
+    heapMb: 256,
+    timeoutMin: 15,
+    due: (d) => d.getUTCDay() === 6 && d.getUTCHours() === 3 && d.getUTCMinutes() === 50,
   },
   {
     name: "rulings-incremental",

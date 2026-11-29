@@ -129,25 +129,30 @@ export function PachDashboard({
   const [newComment, setNewComment] = useState({ content: "", author_name: "" });
   const [showWhatsApp, setShowWhatsApp] = useState(false);
 
+  const [loadFailed, setLoadFailed] = useState(false);
+
   const loadAll = useCallback(async () => {
-    try {
-      const [r, c, m] = await Promise.all([
-        fetch("/api/pach-hamishpat/reports?is_hidden=false&limit=500", {
-          cache: "no-store",
-        }).then((res) => (res.ok ? (res.json() as Promise<Report[]>) : [])),
-        fetch("/api/pach-hamishpat/comments?is_hidden=false&limit=500", {
-          cache: "no-store",
-        }).then((res) => (res.ok ? (res.json() as Promise<Comment[]>) : [])),
-        fetch("/api/pach-hamishpat/messages?is_archived=false&limit=200", {
-          cache: "no-store",
-        }).then((res) => (res.ok ? (res.json() as Promise<SystemMessage[]>) : [])),
-      ]);
-      setReports(r);
-      setComments(c);
-      setMessages(m);
-    } catch (e) {
-      console.error("Pach dashboard fetch failed", e);
-    }
+    // A failed feed (500, 429, network) returns null and keeps what's on
+    // screen. Replacing it with [] would empty the board and, since no
+    // reports computes to green, show "all clear" mid-outage.
+    const get = async <T,>(url: string): Promise<T | null> => {
+      try {
+        const res = await fetch(url, { cache: "no-store" });
+        return res.ok ? ((await res.json()) as T) : null;
+      } catch (e) {
+        console.error("Pach dashboard fetch failed", e);
+        return null;
+      }
+    };
+    const [r, c, m] = await Promise.all([
+      get<Report[]>("/api/pach-hamishpat/reports?is_hidden=false&limit=500"),
+      get<Comment[]>("/api/pach-hamishpat/comments?is_hidden=false&limit=500"),
+      get<SystemMessage[]>("/api/pach-hamishpat/messages?is_archived=false&limit=200"),
+    ]);
+    if (r) setReports(r);
+    if (c) setComments(c);
+    if (m) setMessages(m);
+    setLoadFailed(!r || !c || !m);
   }, []);
 
   const autoRefresh = useAutoRefresh(loadAll, POLL_MS, "pach-autorefresh");
@@ -252,6 +257,11 @@ export function PachDashboard({
           intervalSeconds={POLL_MS / 1000}
           className="justify-center"
         />
+        {loadFailed && (
+          <p role="status" className="text-sm text-amber-700 text-center -mt-6">
+            הרענון האחרון נכשל. מוצגים הנתונים האחרונים שנטענו.
+          </p>
+        )}
 
         <div className="flex flex-col items-center gap-4">
           <p className="text-lg font-medium text-gray-800">לדיווח על תקלה</p>

@@ -48,6 +48,16 @@ const RATE_LIMIT = { limit: 120, windowMs: 60_000 };
 // board itself only ever renders a few hundred rows.
 const WINDOW_ROWS = 500;
 
+// Every poller (and every open board tab) would otherwise pull 2 × 500 rows on
+// each hit. Cache the rows briefly; status and counters are still computed
+// against the current time on every request.
+const ROWS_CACHE_MS = 5_000;
+let rowsCache: {
+  at: number;
+  reports: ReturnType<typeof reportToJson>[];
+  comments: ReturnType<typeof commentToJson>[];
+} | null = null;
+
 export async function OPTIONS() {
   return pachCorsPreflight();
 }
@@ -70,21 +80,27 @@ export async function GET(req: NextRequest) {
   const nowMs = now.getTime();
 
   try {
-    const [reportRows, commentRows] = await Promise.all([
-      prisma.pachReport.findMany({
-        where: { isHidden: false },
-        orderBy: { createdDate: "desc" },
-        take: WINDOW_ROWS,
-      }),
-      prisma.pachComment.findMany({
-        where: { isHidden: false },
-        orderBy: { createdDate: "desc" },
-        take: WINDOW_ROWS,
-      }),
-    ]);
+    if (!rowsCache || nowMs - rowsCache.at >= ROWS_CACHE_MS) {
+      const [reportRows, commentRows] = await Promise.all([
+        prisma.pachReport.findMany({
+          where: { isHidden: false },
+          orderBy: { createdDate: "desc" },
+          take: WINDOW_ROWS,
+        }),
+        prisma.pachComment.findMany({
+          where: { isHidden: false },
+          orderBy: { createdDate: "desc" },
+          take: WINDOW_ROWS,
+        }),
+      ]);
+      rowsCache = {
+        at: nowMs,
+        reports: reportRows.map(reportToJson),
+        comments: commentRows.map(commentToJson),
+      };
+    }
 
-    const reports = reportRows.map(reportToJson);
-    const comments = commentRows.map(commentToJson);
+    const { reports, comments } = rowsCache;
     const { status, report: activeReport } = resolvePachStatus(reports, nowMs);
 
     if (wantsText) {

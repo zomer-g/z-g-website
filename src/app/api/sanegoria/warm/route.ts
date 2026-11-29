@@ -50,6 +50,9 @@ export async function GET(req: NextRequest) {
       const res = await fetch(`${origin}/api/sanegoria${combo}`, {
         cache: "no-store",
         headers: { "x-cache-warm": "1" },
+        // Per-combo cap so one hung self-call can't eat the whole 5-minute
+        // budget; 5 × 55s still fits under maxDuration.
+        signal: AbortSignal.timeout(55_000),
       });
       results.push({ url: combo, ms: Date.now() - t0, ok: res.ok, status: res.status });
     } catch (err) {

@@ -10,6 +10,13 @@ import {
   getExamplesByClause,
 } from "@/lib/foi-guide-structured";
 
+// Emails in logs become a short hash: enough to correlate one user's lines,
+// not to read the address. Shared-token callers ("server:<name>") stay as is.
+function logEmail(email: string): string {
+  if (email.startsWith("server:")) return email.slice(0, 60);
+  return `sha:${hashToken(email.trim().toLowerCase()).slice(0, 8)}`;
+}
+
 // MCP server (Streamable HTTP transport). Implements the minimum JSON-RPC
 // surface needed for the FOI Guide:
 //   - initialize
@@ -80,7 +87,7 @@ async function authenticate(req: NextRequest): Promise<{ email: string } | null>
   }
   if (!header.toLowerCase().startsWith("bearer ")) {
     console.error(
-      `[mcp/foi-guide] auth: non-Bearer scheme (got "${header.slice(0, 20)}…")`,
+      `[mcp/foi-guide] auth: non-Bearer scheme (got "${header.split(" ")[0].slice(0, 20)}")`,
     );
     return null;
   }
@@ -126,7 +133,7 @@ async function authenticate(req: NextRequest): Promise<{ email: string } | null>
   });
   if (!invite) {
     console.error(
-      `[mcp/foi-guide] auth: invite revoked for email=${record.email}`,
+      `[mcp/foi-guide] auth: invite revoked for email=${logEmail(record.email)}`,
     );
     return null;
   }
@@ -593,7 +600,7 @@ export async function POST(req: NextRequest) {
   console.error(
     `[mcp/foi-guide] POST ua="${ua.slice(0, 40)}" ` +
       `has-auth=${authHeader ? "yes" : "no"} ` +
-      `ct=${req.headers.get("content-type") ?? "<none>"}`,
+      `ct=${(req.headers.get("content-type") ?? "<none>").slice(0, 80)}`,
   );
 
   // Parse body FIRST so we know whether this is an initialize call (which
@@ -648,8 +655,8 @@ export async function POST(req: NextRequest) {
   }
 
   console.error(
-    `[mcp/foi-guide] dispatched email=${authEmail ?? "<unauth>"} batch=${Array.isArray(body)} ` +
-      `methods=${requests.map((r) => r.method).join("|")}`,
+    `[mcp/foi-guide] dispatched email=${authEmail ? logEmail(authEmail) : "<unauth>"} batch=${Array.isArray(body)} ` +
+      `methods=${requests.map((r) => String(r?.method).slice(0, 40)).join("|").slice(0, 300)}`,
   );
 
   const isBatch = Array.isArray(body);

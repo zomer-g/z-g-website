@@ -59,11 +59,32 @@ function serialize(r: {
   };
 }
 
+// The public board auto-refreshes every 10s per open tab, each time asking for
+// up to 500 rows. Public (non-admin) lists are cached briefly; admins always
+// read fresh so moderation shows up at once. A POST here clears the cache so
+// a reporter sees their own report on the next refresh.
+const LIST_CACHE_MS = 5_000;
+const LIST_CACHE_MAX = 50;
+const listCache = new Map<string, { at: number; body: ReturnType<typeof serialize>[] }>();
+
+// Generous: the board polls 6×/min; this only stops a tight loop.
+const GET_RATE_LIMIT = { limit: 60, windowMs: 60_000 };
+
 export async function OPTIONS() {
   return pachCorsPreflight();
 }
 
 export async function GET(req: NextRequest) {
+  const { rateLimit, getClientIp } = await import("@/lib/rate-limit");
+  const limited = rateLimit(`pach-reports-get:${getClientIp(req)}`, GET_RATE_LIMIT);
+  if (limited) {
+    // Keep the 429 readable cross-origin, as /status does.
+    for (const [k, v] of Object.entries(PACH_CORS_HEADERS)) {
+      limited.headers.set(k, v);
+    }
+    return limited;
+  }
+
   const sp = req.nextUrl.searchParams;
   const isHiddenRaw = sp.get("is_hidden");
   const status = sp.get("status");
@@ -92,18 +113,36 @@ export async function GET(req: NextRequest) {
 
   const limit = limitRaw ? Math.min(500, Math.max(1, Number(limitRaw) || 50)) : 50;
 
+  const cacheKey = isAdmin ? null : JSON.stringify({ where, orderBy, limit });
+  if (cacheKey) {
+    const hit = listCache.get(cacheKey);
+    if (hit && Date.now() - hit.at < LIST_CACHE_MS) {
+      return NextResponse.json(hit.body, { headers: PACH_CORS_HEADERS });
+    }
+  }
+
   try {
     const rows = await prisma.pachReport.findMany({
       where,
       orderBy,
       take: limit,
     });
+    const body = rows.map(serialize);
+    if (cacheKey) {
+      listCache.delete(cacheKey);
+      listCache.set(cacheKey, { at: Date.now(), body });
+      while (listCache.size > LIST_CACHE_MAX) {
+        const oldest = listCache.keys().next().value;
+        if (oldest === undefined) break;
+        listCache.delete(oldest);
+      }
+    }
     // Documented alongside /status as a public read endpoint, so it has to be
     // reachable from a browser on another origin too. No `Cache-Control` is
     // set: the admin variant of this response is not the same document, and
     // the wildcard origin is only safe because CORS never sends the cookie
     // that would produce it.
-    return NextResponse.json(rows.map(serialize), {
+    return NextResponse.json(body, {
       headers: PACH_CORS_HEADERS,
     });
   } catch (e) {
@@ -180,6 +219,7 @@ export async function POST(req: NextRequest) {
     }
 
     const created = await prisma.pachReport.create({ data });
+    listCache.clear();
     return NextResponse.json(serialize(created));
   } catch (e) {
     console.error("POST /api/pach-hamishpat/reports", e);

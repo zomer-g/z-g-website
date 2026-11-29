@@ -17,10 +17,12 @@ export default async function Image({ params }: { params: Promise<{ caseNumber: 
   if (!decoded) return renderOgBanner(FALLBACK);
 
   // Upstream is the flakiest dependency on the site; never let it break a
-  // link preview — fall back to the section banner instead.
-  const items = await fetchAllUpstreamClassActions({ filters: { case_number: decoded } }).catch(
-    () => null,
-  );
+  // link preview — fall back to the section banner instead. 5s cap (vs the
+  // library's 20s default) so preview bots aren't held on a slow upstream.
+  const items = await fetchAllUpstreamClassActions({
+    filters: { case_number: decoded },
+    signal: AbortSignal.timeout(5000),
+  }).catch(() => null);
   const doc = items?.find((d) => (d.case_number ?? "").trim() === decoded) ?? items?.[0];
   if (!doc) return renderOgBanner({ ...FALLBACK, kicker: "תובענה ייצוגית", title: decoded });
 

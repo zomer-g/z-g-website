@@ -141,8 +141,17 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
   const author = authorId ? await prisma.user.findUnique({ where: { id: authorId } }) : null;
   if (!author || author.role !== "ADMIN") return done(403, { error: "key has no admin owner" });
 
-  const post = await prisma.plilistPost.create({
-    data: { ...data, slug, status: "DRAFT", authorId: author.id },
-  });
+  let post;
+  try {
+    post = await prisma.plilistPost.create({
+      data: { ...data, slug, status: "DRAFT", authorId: author.id },
+    });
+  } catch (err) {
+    // A concurrent PUT of the same slug created it first.
+    if ((err as { code?: string }).code === "P2002") {
+      return done(409, { error: "post with this slug was just created; retry to edit the draft" });
+    }
+    throw err;
+  }
   return done(201, { id: post.id, slug: post.slug, status: post.status, created: true, adminUrl: `/admin/plilist/${post.id}` });
 }

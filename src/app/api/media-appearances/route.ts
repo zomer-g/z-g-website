@@ -7,7 +7,10 @@ import { mediaAppearanceSchema } from "@/lib/validations";
 
 export async function GET() {
   try {
+    // Inactive appearances are hidden or drafts; the public sees active ones.
+    const isAdmin = (await auth())?.user?.role === "ADMIN";
     const appearances = await prisma.mediaAppearance.findMany({
+      where: isAdmin ? undefined : { isActive: true },
       orderBy: { date: "desc" },
     });
 

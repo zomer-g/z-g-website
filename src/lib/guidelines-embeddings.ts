@@ -157,7 +157,11 @@ export async function substringChunkSearch(
   // Stream chunk text from DB in pages — never materialize the whole
   // corpus in memory. Normalization runs per-chunk inside the loop and
   // discarded immediately after the match decision so heap stays bounded.
-  const hits: SubstringHit[] = [];
+  // Hits are kept in a running top-N (= 4 × topK) buffer, sort-and-trim like
+  // scanAllChunks, so a very common word doesn't hold the whole corpus text.
+  // Array.sort is stable, so ties still resolve in id order as before.
+  const TRIM_AT = topK * 4;
+  let hits: SubstringHit[] = [];
   let cursorId = 0;
   while (true) {
     const rows = await prisma.guidelineChunk.findMany({
@@ -179,6 +183,11 @@ export async function substringChunkSearch(
           matchCount: result.matchCount,
         });
       }
+    }
+
+    if (hits.length > TRIM_AT) {
+      hits.sort((a, b) => b.matchCount - a.matchCount);
+      hits = hits.slice(0, topK);
     }
 
     cursorId = rows[rows.length - 1].id;

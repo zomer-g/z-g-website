@@ -16,11 +16,23 @@ import {
 
 export const dynamic = "force-dynamic";
 
+// Log-safe forms of identifying or client-supplied values: an email becomes a
+// short hash (enough to correlate lines, not to read the address), and any
+// client string is cut to a bounded length.
+function maskEmail(email: string): string {
+  return `sha:${hashToken(email.trim().toLowerCase()).slice(0, 8)}`;
+}
+function clip(value: unknown, max = 120): string {
+  if (value === undefined || value === null || value === "") return "<none>";
+  const s = String(value);
+  return s.length > max ? `${s.slice(0, max)}…(${s.length})` : s;
+}
+
 function jsonError(error: string, description?: string, status = 400) {
   // Log every error path so we can debug from Render application logs.
   // OAuth clients (e.g. Claude) only show "credentials rejected" without
   // surfacing the spec error; the only place to see why is here.
-  console.error(`[mcp/token] ${status} ${error}: ${description ?? ""}`);
+  console.error(`[mcp/token] ${status} ${error}: ${description ? clip(description, 300) : ""}`);
   return NextResponse.json(
     { error, error_description: description },
     { status, headers: { "Cache-Control": "no-store", Pragma: "no-cache" } },
@@ -112,8 +124,8 @@ async function handleTokenRequest(req: NextRequest) {
     `[mcp/token] received ct=${req.headers.get("content-type") ?? "<none>"} ` +
       `keys=${Object.keys(body).join(",")} ` +
       `code_sha=${body.code ? hashToken(body.code).slice(0, 8) + "…" : "<none>"} ` +
-      `client_id=${body.client_id ?? "<none>"} ` +
-      `redirect_uri=${body.redirect_uri ?? "<none>"} ` +
+      `client_id=${clip(body.client_id)} ` +
+      `redirect_uri=${clip(body.redirect_uri)} ` +
       `grant=${body.grant_type ?? "<none>"} ` +
       `verifier_len=${body.code_verifier?.length ?? 0}`,
   );
@@ -226,7 +238,7 @@ function tokenResponse(issued: Issued, grant: string, email: string, clientId: s
   // Identify tokens in logs by hash prefix, never the token itself — the raw
   // values appear only in the response body below.
   console.error(
-    `[mcp/token] success grant=${grant} email=${email} client=${clientId} ` +
+    `[mcp/token] success grant=${grant} email=${maskEmail(email)} client=${clip(clientId)} ` +
       `token_sha=${hashToken(issued.access).slice(0, 8)}… refresh_sha=${hashToken(issued.refresh).slice(0, 8)}…`,
   );
   return NextResponse.json(
@@ -273,7 +285,24 @@ async function refreshGrant(req: NextRequest, body: Record<string, string>) {
       const rotatedAt = current?.rotatedAt?.getTime();
       const withinGrace =
         rotatedAt !== undefined && Date.now() - rotatedAt <= REFRESH_REUSE_GRACE_SECONDS * 1000;
-      if (!withinGrace) return null;
+      if (!withinGrace) {
+        // Reuse after the grace window means the token leaked: whoever rotated
+        // it first (thief or client) holds a live chain. Revoke every token of
+        // this user on this client so both must sign in again.
+        if (current) {
+          const family = { email: record.email, clientId: record.clientId };
+          await tx.mcpOauthAccessToken.deleteMany({ where: family });
+          await tx.mcpOauthRefreshToken.deleteMany({ where: family });
+          console.error(
+            `[mcp/token] refresh reuse outside grace: revoked all tokens ` +
+              `email=${maskEmail(record.email)} client=${clip(record.clientId)}`,
+          );
+        }
+        return null;
+      }
+      // Inside the grace window (the legitimate double-refresh race) we still
+      // mint another pair: the pair issued at rotation can't be handed out again,
+      // because only its hash is stored and nothing links it to this token.
     }
     return issueTokens(tx, record.clientId, record.email);
   });

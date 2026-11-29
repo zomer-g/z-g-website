@@ -126,7 +126,11 @@ async function substringSearch(
   topK: number,
 ): Promise<SubstringHit[]> {
   if (!query) return [];
-  const hits: SubstringHit[] = [];
+  // Running top-N (= 4 × topK) buffer, sort-and-trim like the semantic scan,
+  // so a very common word doesn't hold every matching chunk's text. Stable
+  // sort keeps ties in id order, same result as sorting everything at the end.
+  const TRIM_AT = topK * 4;
+  let hits: SubstringHit[] = [];
   let cursorId = 0;
   while (true) {
     const rows = await prisma.foiGuideChunk.findMany({
@@ -149,6 +153,11 @@ async function substringSearch(
           matchCount: result.matchCount,
         });
       }
+    }
+
+    if (hits.length > TRIM_AT) {
+      hits.sort((a, b) => b.matchCount - a.matchCount);
+      hits = hits.slice(0, topK);
     }
 
     cursorId = rows[rows.length - 1].id;

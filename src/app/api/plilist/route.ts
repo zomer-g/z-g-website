@@ -10,11 +10,12 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = req.nextUrl;
     const status = searchParams.get("status") as PostStatus | null;
-    const page = Math.max(1, parseInt(searchParams.get("page") ?? "1", 10));
-    const limit = Math.min(
-      100,
-      Math.max(1, parseInt(searchParams.get("limit") ?? "20", 10)),
-    );
+    // parseInt("abc") is NaN and Math.max(1, NaN) is NaN, which Prisma
+    // rejects (500). Fall back to the defaults; cap page so skip stays an Int.
+    const pageRaw = parseInt(searchParams.get("page") ?? "1", 10);
+    const page = Number.isFinite(pageRaw) && pageRaw >= 1 ? Math.min(pageRaw, 100_000) : 1;
+    const limitRaw = parseInt(searchParams.get("limit") ?? "20", 10);
+    const limit = Number.isFinite(limitRaw) ? Math.min(100, Math.max(1, limitRaw)) : 20;
     const skip = (page - 1) * limit;
 
     // Unauthenticated requests can only see published posts

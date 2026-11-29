@@ -28,6 +28,12 @@ function serialize(c: {
   };
 }
 
+// Same short cache as /reports: the board polls every 10s per open tab for up
+// to 500 rows. Public lists only; admins read fresh. A POST clears it.
+const LIST_CACHE_MS = 5_000;
+const LIST_CACHE_MAX = 50;
+const listCache = new Map<string, { at: number; body: ReturnType<typeof serialize>[] }>();
+
 export async function OPTIONS() {
   return pachCorsPreflight();
 }
@@ -56,11 +62,29 @@ export async function GET(req: NextRequest) {
 
   const limit = limitRaw ? Math.min(500, Math.max(1, Number(limitRaw) || 50)) : 50;
 
+  const cacheKey = isAdmin ? null : JSON.stringify({ where, orderBy, limit });
+  if (cacheKey) {
+    const hit = listCache.get(cacheKey);
+    if (hit && Date.now() - hit.at < LIST_CACHE_MS) {
+      return NextResponse.json(hit.body, { headers: PACH_CORS_HEADERS });
+    }
+  }
+
   try {
     const rows = await prisma.pachComment.findMany({ where, orderBy, take: limit });
+    const body = rows.map(serialize);
+    if (cacheKey) {
+      listCache.delete(cacheKey);
+      listCache.set(cacheKey, { at: Date.now(), body });
+      while (listCache.size > LIST_CACHE_MAX) {
+        const oldest = listCache.keys().next().value;
+        if (oldest === undefined) break;
+        listCache.delete(oldest);
+      }
+    }
     // Public read endpoint, documented next to /status; see the note on the
     // reports route for why the wildcard origin is safe here.
-    return NextResponse.json(rows.map(serialize), {
+    return NextResponse.json(body, {
       headers: PACH_CORS_HEADERS,
     });
   } catch (e) {
@@ -104,6 +128,7 @@ export async function POST(req: NextRequest) {
         isHidden: false,
       },
     });
+    listCache.clear();
     return NextResponse.json(serialize(created));
   } catch (e) {
     console.error("POST /api/pach-hamishpat/comments", e);

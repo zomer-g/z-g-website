@@ -45,8 +45,11 @@ function buildWhere(params: URLSearchParams): { sql: string; vals: any[] } {
     pi++;
   }
 
-  const yearMin = params.get("yearMin");
-  const yearMax = params.get("yearMax");
+  // Ignore malformed years (like an unknown `sole` value) instead of letting
+  // `?yearMin=abc` reach the ::date cast and fail the whole request with 500.
+  const isYear = (v: string | null): v is string => v != null && /^\d{4}$/.test(v);
+  const yearMin = isYear(params.get("yearMin")) ? params.get("yearMin") : null;
+  const yearMax = isYear(params.get("yearMax")) ? params.get("yearMax") : null;
   if (yearMin) { clauses.push(`c.acceptance_date >= $${pi}::date`); vals.push(`${yearMin}-01-01`); pi++; }
   if (yearMax) { clauses.push(`c.acceptance_date < $${pi}::date`); vals.push(`${Number(yearMax) + 1}-01-01`); pi++; }
 
@@ -150,6 +153,10 @@ export async function GET(req: NextRequest) {
   let resolveInflight: (v: any) => void;
   let rejectInflight: (e: any) => void;
   const inflightPromise = new Promise((res, rej) => { resolveInflight = res; rejectInflight = rej; });
+  // No-op handler so a failed query with no coalesced waiter isn't logged as
+  // an unhandled rejection. Waiters await inflightPromise itself, so they
+  // still see the error.
+  inflightPromise.catch(() => {});
   inflightQueries.set(cacheKey, inflightPromise);
 
   try {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 
 /**
  * Polling that the reader can switch off.
@@ -62,12 +62,36 @@ export function useAutoRefresh(
     listeners.forEach((l) => l());
   }, [storageKey]);
 
-  // Always load once; only repeat while enabled.
+  // A slow load must not pile up behind the timer: while one is running,
+  // timer ticks are skipped.
+  const running = useRef(false);
+
+  // Always load once; only repeat while enabled. A hidden tab doesn't poll;
+  // it refreshes once when it becomes visible again.
   useEffect(() => {
-    void load();
+    const run = async () => {
+      if (running.current) return;
+      running.current = true;
+      try {
+        await load();
+      } finally {
+        running.current = false;
+      }
+    };
+    void run();
     if (!enabled) return;
-    const t = setInterval(() => void load(), intervalMs);
-    return () => clearInterval(t);
+    const t = setInterval(() => {
+      if (document.hidden) return;
+      void run();
+    }, intervalMs);
+    const onVisibility = () => {
+      if (!document.hidden) void run();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [load, enabled, intervalMs]);
 
   const refreshNow = useCallback(() => void load(), [load]);

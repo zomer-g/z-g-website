@@ -22,6 +22,8 @@ async function getGuideline(id: number): Promise<Guideline | null> {
     const res = await fetch(`${UPSTREAM}/${id}`, {
       headers: { "X-API-Key": apiKey, Accept: "application/json" },
       cache: "no-store",
+      // Link-preview bots wait on this; give up fast and use the fallback.
+      signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) return null;
     return (await res.json()) as Guideline;

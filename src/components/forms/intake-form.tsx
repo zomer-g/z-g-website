@@ -134,6 +134,12 @@ export default function IntakeForm() {
     setReviewing(true);
   }
 
+  // Read the honeypot from the DOM: a bot fills the input directly, not state.
+  function honeypotValue(): string {
+    const el = formRef.current?.elements.namedItem("website");
+    return el instanceof HTMLInputElement ? el.value : "";
+  }
+
   async function sendForm() {
     setStatus("loading");
     setServerMessage("");
@@ -142,7 +148,8 @@ export default function IntakeForm() {
       const response = await fetch("/api/submissions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formData),
+        // "website" is the honeypot: people never see it, so it stays empty.
+        body: JSON.stringify({ ...formData, website: honeypotValue() }),
       });
 
       if (!response.ok) {
@@ -172,6 +179,16 @@ export default function IntakeForm() {
       noValidate
       aria-label="טופס יצירת קשר"
     >
+      {/* Honeypot for bots: off-screen (not display:none, which bots skip),
+          out of the tab order and hidden from screen readers. */}
+      <div
+        aria-hidden="true"
+        style={{ position: "absolute", left: "-10000px", top: "auto", width: 1, height: 1, overflow: "hidden" }}
+      >
+        <label htmlFor="intake-website">Website</label>
+        <input id="intake-website" type="text" name="website" tabIndex={-1} autoComplete="off" defaultValue="" />
+      </div>
+
       <fieldset className="space-y-5">
         <legend className="sr-only">פרטי יצירת קשר</legend>
 
