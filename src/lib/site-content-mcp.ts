@@ -180,6 +180,13 @@ function renderDoc(doc: unknown): {
         }
         return;
       }
+      case "omapEmbed": {
+        const src = String(n.attrs?.src ?? "");
+        const caption = String(n.attrs?.caption ?? "").trim();
+        out.push(`[מפה מוטמעת: ${caption || "מפה לעם"}](${src})`);
+        if (caption) plain.push(caption);
+        return;
+      }
       case "lawBlock": {
         const title = String(n.attrs?.title ?? "").trim();
         if (title) out.push(`### ${title}`);

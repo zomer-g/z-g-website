@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "crypto";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getClientIp, rateLimit } from "@/lib/rate-limit";
+import { omapEmbedSrc } from "@/lib/omap";
 
 // Same source of truth as the session role in src/lib/auth.ts. Read per call
 // so a changed ADMIN_EMAILS applies without relying on module load order.
@@ -171,6 +172,7 @@ export async function logApiCall(
 const NODE_TYPES = new Set([
   "doc", "paragraph", "text", "heading", "blockquote", "bulletList", "orderedList",
   "listItem", "hardBreak", "horizontalRule", "codeBlock", "image", "infoBlock", "lawBlock",
+  "omapEmbed",
 ]);
 // What src/components/tiptap-renderer.tsx renders — anything else would be
 // silently dropped on the page, so it is rejected here instead.
@@ -208,6 +210,10 @@ export function validateTiptapDoc(doc: unknown): string | null {
     if (n.type === "image") {
       const src = (n.attrs as Record<string, unknown> | undefined)?.src;
       if (!isSafeUrl(src) || String(src).startsWith("#")) return `${path}: image src not allowed`;
+    }
+    if (n.type === "omapEmbed") {
+      const src = (n.attrs as Record<string, unknown> | undefined)?.src;
+      if (typeof src !== "string" || !omapEmbedSrc(src)) return `${path}: omapEmbed src must be an omap.org.il address`;
     }
     if (n.type === "lawBlock") {
       const raw = (n.attrs as Record<string, unknown> | undefined)?.items;

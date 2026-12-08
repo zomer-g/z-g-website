@@ -32,8 +32,10 @@ import {
   ChevronRight,
   ArrowRight,
   Check,
+  Map as MapIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { omapEmbedSrc } from "@/lib/omap";
 import { useState, useCallback, useRef, useEffect } from "react";
 
 /* ─── Icon names available for info blocks ─── */
@@ -710,6 +712,76 @@ const LawBlock = Node.create({
   },
 });
 
+/* ─── "מפה לעם" Map Embed Extension ─── */
+
+function OmapEmbedView({
+  node,
+  deleteNode,
+}: {
+  node: { attrs: Record<string, unknown> };
+  deleteNode: () => void;
+}) {
+  const src = omapEmbedSrc(node.attrs.src as string);
+  const caption = ((node.attrs.caption as string) || "").trim();
+  return (
+    <NodeViewWrapper className="my-4" contentEditable={false}>
+      <div className="rounded-lg border border-emerald-300 bg-emerald-50/50 p-3">
+        <div className="mb-2 flex items-center justify-between gap-2 text-sm">
+          <span className="flex items-center gap-1.5 font-semibold text-emerald-800">
+            <MapIcon size={16} /> מפה לעם — מפה מוטמעת
+          </span>
+          <button
+            type="button"
+            onClick={deleteNode}
+            aria-label="הסרת המפה"
+            className="rounded p-1 text-red-500 hover:bg-red-50"
+          >
+            <Trash2 size={14} />
+          </button>
+        </div>
+        {src ? (
+          <iframe
+            src={src}
+            title={(node.attrs.title as string) || "מפה לעם"}
+            className="pointer-events-none h-64 w-full rounded border-0"
+            loading="lazy"
+          />
+        ) : (
+          <p className="text-sm text-red-600">כתובת המפה אינה תקינה ולא תוצג באתר.</p>
+        )}
+        {caption && <p className="mt-2 text-center text-xs text-muted">{caption}</p>}
+      </div>
+    </NodeViewWrapper>
+  );
+}
+
+const OmapEmbed = Node.create({
+  name: "omapEmbed",
+  group: "block",
+  atom: true,
+
+  addAttributes() {
+    return {
+      src: { default: "" },
+      title: { default: "מפה לעם" },
+      caption: { default: "" },
+      height: { default: 500 },
+    };
+  },
+
+  parseHTML() {
+    return [{ tag: 'div[data-type="omapEmbed"]' }];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return ["div", mergeAttributes(HTMLAttributes, { "data-type": "omapEmbed" })];
+  },
+
+  addNodeView() {
+    return ReactNodeViewRenderer(OmapEmbedView);
+  },
+});
+
 /* ─── Types ─── */
 
 interface EditorProps {
@@ -910,6 +982,7 @@ export function Editor({ initialContent, onChange }: EditorProps) {
       }),
       InfoBlock,
       LawBlock,
+      OmapEmbed,
     ],
     content: cleanContent,
     editorProps: {
@@ -1029,6 +1102,26 @@ export function Editor({ initialContent, onChange }: EditorProps) {
       .run();
   };
 
+  const handleInsertOmap = () => {
+    const input = window.prompt(
+      'הדביקו קוד הטמעה או קישור ממפה לעם (כפתור "שיתוף" במפה):',
+      "https://omap.org.il/",
+    );
+    if (input === null) return;
+    const src = omapEmbedSrc(input);
+    if (!src) {
+      alert("זו אינה כתובת של omap.org.il");
+      return;
+    }
+    const caption =
+      window.prompt("כיתוב מתחת למפה (אפשר להשאיר ריק):", "") ?? "";
+    editor
+      .chain()
+      .focus()
+      .insertContent({ type: "omapEmbed", attrs: { src, caption } })
+      .run();
+  };
+
   const handleAiInsert = (text: string) => {
     editor.chain().focus().insertContent(text).run();
   };
@@ -1123,6 +1216,13 @@ export function Editor({ initialContent, onChange }: EditorProps) {
           ariaLabel="בלוק סעיפי חוק"
         >
           <BookOpen size={16} />
+        </ToolbarButton>
+
+        <ToolbarButton
+          onClick={handleInsertOmap}
+          ariaLabel="הטמעת מפה (מפה לעם)"
+        >
+          <MapIcon size={16} />
         </ToolbarButton>
 
         <ToolbarButton

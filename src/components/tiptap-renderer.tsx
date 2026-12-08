@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getIcon } from "@/lib/icons";
 import { safeHref } from "@/lib/utils";
+import { omapEmbedSrc } from "@/lib/omap";
 
 /* ─── Types for TipTap / ProseMirror JSON ─── */
 
@@ -289,6 +290,38 @@ function renderNode(node: TipTapNode, index: number): React.ReactNode {
 
     case "hardBreak":
       return <br key={index} />;
+
+    /* ── "מפה לעם" map embed (Custom Node) ── */
+    case "omapEmbed": {
+      const src = omapEmbedSrc(node.attrs?.src as string);
+      if (!src) return null;
+      const title = ((node.attrs?.title as string) || "").trim() || "מפה לעם";
+      const caption = ((node.attrs?.caption as string) || "").trim();
+      const rawHeight = Number(node.attrs?.height);
+      const height =
+        Number.isFinite(rawHeight) && rawHeight >= 250 && rawHeight <= 900
+          ? rawHeight
+          : 500;
+      return (
+        <figure key={index} className="my-8">
+          <iframe
+            src={src}
+            title={title}
+            width="100%"
+            height={height}
+            loading="lazy"
+            allow="fullscreen"
+            className="w-full rounded-lg border border-border"
+            style={{ height }}
+          />
+          {caption && (
+            <figcaption className="mt-2 text-center text-sm text-muted">
+              {caption}
+            </figcaption>
+          )}
+        </figure>
+      );
+    }
 
     /* ── Info Block (Custom Node) ── */
     case "infoBlock": {

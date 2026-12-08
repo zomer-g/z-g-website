@@ -58,8 +58,9 @@ export function buildCsp(nonce?: string): string {
     "img-src 'self' data: https: blob:",
     "font-src 'self' data:",
     `connect-src 'self' https://www.google-analytics.com https://he.wikisource.org${sentry ? ` ${sentry}` : ""}`,
-    // YouTube's no-cookie player, for recordings embedded in /media cards.
-    "frame-src 'self' https://www.youtube-nocookie.com",
+    // YouTube's no-cookie player, for recordings embedded in /media cards;
+    // "מפה לעם" maps embedded in articles (omapEmbed node, src/lib/omap.ts).
+    "frame-src 'self' https://www.youtube-nocookie.com https://omap.org.il",
     "frame-ancestors 'self'",
     "base-uri 'self'",
     "form-action 'self'",
