@@ -1410,7 +1410,7 @@ function buildOverLooker() {
       p(
         tl(
           "➕ הוספת המחבר ל-Looker Studio",
-          "https://lookerstudio.google.com/datasources/create?connectorId=AKfycbysYqW5DXT1fSzmMeOEN6lQfOCz-CF8gTA3rDcyqi7tk59buf9MEmMDpvGnFZ0AVqyVAA",
+          "https://lookerstudio.google.com/datasources/create?connectorId=AKfycbz8XAR4jVtxxIweaF2lIlDbNZWI9EjY9lUly4dirJzf78wYXFSpqxHCd-xu2yZ4seWF4Q",
         ),
       ),
       ol(
