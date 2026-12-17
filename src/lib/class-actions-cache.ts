@@ -1,9 +1,12 @@
 import type { ClassActionDocument } from "@/types/class-action";
+import { estimateBytes, evictToBudget, heapShareBytes } from "@/lib/cache-budget";
 
 interface CacheEntry {
   items: ClassActionDocument[];
   ts: number;
   ttl: number;
+  /** Estimated in-memory size, for the byte budget. */
+  bytes: number;
 }
 
 const cache = new Map<string, CacheEntry>();
@@ -12,6 +15,9 @@ const cache = new Map<string, CacheEntry>();
 // eviction keeps the hot full-corpus entry resident and bounds worst-case
 // memory (each entry can hold a large document array).
 const MAX_ENTRIES = 6;
+// And a byte budget, since one full-corpus entry alone runs to tens of MB.
+// See cache-budget.ts for the 2026-12 OOM crashes behind this.
+const MAX_BYTES = heapShareBytes(0.09);
 
 export function getCached(key: string): ClassActionDocument[] | null {
   const entry = cache.get(key);
@@ -73,12 +79,8 @@ export function inFlightCount(): number {
 
 export function setCached(key: string, items: ClassActionDocument[], ttlMs: number) {
   cache.delete(key);
-  cache.set(key, { items, ts: Date.now(), ttl: ttlMs });
-  while (cache.size > MAX_ENTRIES) {
-    const oldest = cache.keys().next().value;
-    if (!oldest) break;
-    cache.delete(oldest);
-  }
+  cache.set(key, { items, ts: Date.now(), ttl: ttlMs, bytes: estimateBytes(items) });
+  evictToBudget(cache, MAX_BYTES, MAX_ENTRIES);
 }
 
 export function clearCache(): number {

@@ -1,9 +1,12 @@
 import type { Guideline } from "@/types/guideline";
+import { estimateBytes, evictToBudget, heapShareBytes } from "@/lib/cache-budget";
 
 interface CacheEntry {
   items: Guideline[];
   ts: number;
   ttl: number;
+  /** Estimated in-memory size, for the byte budget. */
+  bytes: number;
 }
 
 const cache = new Map<string, CacheEntry>();
@@ -17,6 +20,9 @@ const cache = new Map<string, CacheEntry>();
 // full corpora (12,281 docs each as of 2026-08) is far more than the 512 MB
 // container can hold — hence the low cap.
 const MAX_ENTRIES = 6;
+// And a byte budget, a share of the heap limit: the entry cap alone let the
+// caches outgrow a 256 MB heap (see cache-budget.ts).
+const MAX_BYTES = heapShareBytes(0.09);
 
 export function getCached(key: string): Guideline[] | null {
   const entry = cache.get(key);
@@ -50,12 +56,8 @@ export function getStale(
 
 export function setCached(key: string, items: Guideline[], ttlMs: number) {
   cache.delete(key);
-  cache.set(key, { items, ts: Date.now(), ttl: ttlMs });
-  while (cache.size > MAX_ENTRIES) {
-    const oldest = cache.keys().next().value;
-    if (!oldest) break;
-    cache.delete(oldest);
-  }
+  cache.set(key, { items, ts: Date.now(), ttl: ttlMs, bytes: estimateBytes(items) });
+  evictToBudget(cache, MAX_BYTES, MAX_ENTRIES);
 }
 
 /* ─── Single-flight ───

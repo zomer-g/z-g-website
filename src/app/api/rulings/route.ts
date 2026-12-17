@@ -13,6 +13,7 @@ import {
   queryMirrorBulk,
 } from "@/lib/rulings-mirror";
 import { getPageContent } from "@/lib/content";
+import { estimateBytes, evictToBudget, heapShareBytes } from "@/lib/cache-budget";
 import type {
   DefamationRulingsPageContent,
   FoiRulingsPageContent,
@@ -291,6 +292,7 @@ interface BulkEntry {
   docs: UpstreamRulingItem[];
   ts: number;
   ttl: number;
+  bytes: number;
 }
 const bulkCache = new Map<string, BulkEntry>();
 // The single most expensive cache in the process: one entry is up to 3000
@@ -300,6 +302,10 @@ const bulkCache = new Map<string, BulkEntry>();
 // kept OOM-killing the box. 6 still covers a user toggling through laws and
 // sections on one page without re-querying the mirror.
 const BULK_CACHE_MAX = 6;
+// The count alone did not hold on xhostd's 256 MB heap: the process died of
+// heap exhaustion every 6–10 hours (2026-12). So the cache also has a byte
+// budget, a share of the heap limit (see cache-budget.ts).
+const BULK_CACHE_MAX_BYTES = heapShareBytes(0.18);
 // Ceiling on one bulk snapshot — the mirror's own default. A narrowing that
 // matches more documents than this gets CUT, and the in-memory filter then
 // reports a total computed from a partial corpus. Silent truncation reads as
@@ -319,12 +325,8 @@ function bulkGet(key: string): UpstreamRulingItem[] | null {
 }
 function bulkSet(key: string, docs: UpstreamRulingItem[], ttl: number) {
   bulkCache.delete(key);
-  bulkCache.set(key, { docs, ts: Date.now(), ttl });
-  while (bulkCache.size > BULK_CACHE_MAX) {
-    const oldest = bulkCache.keys().next().value;
-    if (!oldest) break;
-    bulkCache.delete(oldest);
-  }
+  bulkCache.set(key, { docs, ts: Date.now(), ttl, bytes: estimateBytes(docs) });
+  evictToBudget(bulkCache, BULK_CACHE_MAX_BYTES, BULK_CACHE_MAX);
 }
 
 const SCOPE_MAP: Record<string, { id: number; pageSlug: string }> = {
@@ -727,9 +729,11 @@ interface PageCacheEntry {
   total: number;
   ts: number;
   ttl: number;
+  bytes: number;
 }
 const pageCache = new Map<string, PageCacheEntry>();
 const PAGE_CACHE_MAX = 60;
+const PAGE_CACHE_MAX_BYTES = heapShareBytes(0.05);
 function pageCacheGet(key: string): PageCacheEntry | null {
   const e = pageCache.get(key);
   if (!e) return null;
@@ -741,14 +745,17 @@ function pageCacheGet(key: string): PageCacheEntry | null {
   pageCache.set(key, e); // LRU touch
   return e;
 }
-function pageCacheSet(key: string, items: UpstreamRulingItem[], total: number, ttl: number) {
+function pageCacheSet(
+  key: string,
+  items: UpstreamRulingItem[],
+  total: number,
+  ttl: number,
+): PageCacheEntry {
+  const entry = { items, total, ts: Date.now(), ttl, bytes: estimateBytes(items) };
   pageCache.delete(key);
-  pageCache.set(key, { items, total, ts: Date.now(), ttl });
-  while (pageCache.size > PAGE_CACHE_MAX) {
-    const oldest = pageCache.keys().next().value;
-    if (!oldest) break;
-    pageCache.delete(oldest);
-  }
+  pageCache.set(key, entry);
+  evictToBudget(pageCache, PAGE_CACHE_MAX_BYTES, PAGE_CACHE_MAX);
+  return entry;
 }
 
 export async function GET(req: NextRequest) {
@@ -1163,8 +1170,7 @@ export async function GET(req: NextRequest) {
             sortKey: sortField,
             sortDesc,
           });
-          pageCacheSet(cacheKey, res.items, res.total, config.ttlMs);
-          entry = { items: res.items, total: res.total, ts: Date.now(), ttl: config.ttlMs };
+          entry = pageCacheSet(cacheKey, res.items, res.total, config.ttlMs);
           cacheStatus = "MIRROR";
         } catch (err) {
           console.error(
@@ -1193,8 +1199,7 @@ export async function GET(req: NextRequest) {
             { status: 502 },
           );
         }
-        pageCacheSet(cacheKey, res.items, res.total, config.ttlMs);
-        entry = { items: res.items, total: res.total, ts: Date.now(), ttl: config.ttlMs };
+        entry = pageCacheSet(cacheKey, res.items, res.total, config.ttlMs);
         cacheStatus = "MISS";
       } catch (err) {
         if (err instanceof UpstreamError) {
