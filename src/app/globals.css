@@ -363,3 +363,19 @@ html.view-clean body {
     display: none;
   }
 }
+
+/* NavigationProgress (src/components/navigation-progress.tsx): grows quickly,
+   then slows and never reaches the end until the page commits. In RTL the
+   block starts at the right edge on its own. */
+@keyframes nav-progress-grow {
+  0% { width: 0; }
+  20% { width: 45%; }
+  100% { width: 90%; }
+}
+.nav-progress-bar {
+  width: 90%;
+  animation: nav-progress-grow 12s cubic-bezier(0.1, 0.6, 0.2, 1) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-progress-bar { animation: none; width: 100%; }
+}

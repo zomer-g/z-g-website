@@ -6,6 +6,7 @@ import { AttorneySchema, OrganizationSchema, WebSiteSchema } from "@/components/
 import { Providers } from "@/components/providers";
 import { SITE_ORIGIN, absoluteUrl } from "@/lib/site";
 import ConsoleGreeting from "@/components/console-greeting";
+import { NavigationProgress } from "@/components/navigation-progress";
 import "./globals.css";
 
 const GA_ID = "G-W3B12VYHCK";
@@ -173,6 +174,7 @@ export default async function RootLayout({
           מעבר לתוכן הראשי
         </a>
         <ConsoleGreeting />
+        <NavigationProgress />
         <Providers>{children}</Providers>
       </body>
     </html>
