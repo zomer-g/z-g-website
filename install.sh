@@ -29,6 +29,26 @@ SKIP_BUILD_TYPECHECK=1 npx next build
 #  • npm's download cache from `npm ci` (~230 MB, a second copy of every package).
 rm -rf .next/cache/turbopack
 npm cache clean --force
+# Packages the running server never loads. Exporting the image alone took
+# 495 s on 2026-12-21, so every MB here counts.
+#  • The musl (Alpine) builds of native binaries: npm installs both libc
+#    variants, and the runtime image is Debian (glibc). ~130 MB.
+#  • Prisma's query compilers for other databases: the client loads only the
+#    postgresql one. ~60 MB.
+#  • Lint tooling, only used by `npm run lint`.
+rm -rf node_modules/@next/swc-linux-x64-musl \
+       node_modules/@img/sharp-linuxmusl-x64 \
+       node_modules/@img/sharp-libvips-linuxmusl-x64 \
+       node_modules/@oxc-parser/binding-linux-x64-musl \
+       node_modules/@rollup/rollup-linux-x64-musl \
+       node_modules/@tailwindcss/oxide-linux-x64-musl \
+       node_modules/@unrs/resolver-binding-linux-x64-musl \
+       node_modules/lightningcss-linux-x64-musl
+for db in sqlserver cockroachdb mysql sqlite; do
+  rm -f node_modules/@prisma/client/runtime/*."$db".*
+done
+rm -rf node_modules/eslint node_modules/eslint-* node_modules/@eslint \
+       node_modules/@eslint-community node_modules/@typescript-eslint
 
 # The image optimizer writes its cache under .next/cache at run time.
 mkdir -p .next/cache
