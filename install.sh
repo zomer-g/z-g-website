@@ -19,6 +19,15 @@ node scripts/restore-seed-uploads.mjs
 
 npx next build
 
+# Keep the image small: xhostd stops a deploy at 600s, and exporting the image
+# took ~535s on 2026-12-21 even with the build itself cached. Neither of these
+# is read at run time:
+#  • .next/cache/turbopack — the build's incremental cache (~200 MB). Every
+#    deploy builds from scratch, so nothing ever reuses it.
+#  • npm's download cache from `npm ci` (~230 MB, a second copy of every package).
+rm -rf .next/cache/turbopack
+npm cache clean --force
+
 # The image optimizer writes its cache under .next/cache at run time.
 mkdir -p .next/cache
 chmod -R a+rwX .next/cache
