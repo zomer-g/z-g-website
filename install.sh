@@ -10,14 +10,16 @@ set -eu
 export DATABASE_URL="postgresql://build:build@127.0.0.1:1/build"
 export NEXT_TELEMETRY_DISABLED=1
 
-npm ci --include=dev
+npm ci --include=dev --no-audit --no-fund
 
 # Seed uploads go into public/uploads BEFORE the build, so next start serves
 # them as static files. At boot the app runs as `app` and could not write into
 # this root-owned tree anyway.
 node scripts/restore-seed-uploads.mjs
 
-npx next build
+# Type checking runs before the push (npx tsc --noEmit), not here: it cost
+# 99 s of the 600 s limit (see next.config.ts).
+SKIP_BUILD_TYPECHECK=1 npx next build
 
 # Keep the image small: xhostd stops a deploy at 600s, and exporting the image
 # took ~535s on 2026-12-21 even with the build itself cached. Neither of these
