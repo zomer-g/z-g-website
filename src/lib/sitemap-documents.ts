@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 import { prisma } from "./prisma";
 import { SITE_ORIGIN } from "./site";
 import { safeLastModified } from "./seo-text";
+import { HAS_TITLE_SQL } from "./tagit-title-sql";
 
 /**
  * The document half of the sitemap.
@@ -35,14 +36,10 @@ let planCache: { at: number; chunks: Chunk[] } | null = null;
  * This mirrors the exact fallback chain in /rulings/[id] — ai.שם_התיק, then
  * meta.case_name, then case_name, then filename — because a page that renders
  * as "ללא שם" is a thin result, and asking Google to crawl thousands of them
- * is worse than not asking at all.
+ * is worse than not asking at all. The chain is stored in tagit_docs.title
+ * (see tagit-title-sql.ts), so this no longer reads the JSON documents.
  */
-export const RULING_HAS_TITLE = `COALESCE(
-  NULLIF(TRIM(data::jsonb->'ai'->>'שם_התיק'), ''),
-  NULLIF(TRIM(data::jsonb->'meta'->>'case_name'), ''),
-  NULLIF(TRIM(data::jsonb->>'case_name'), ''),
-  NULLIF(TRIM(data::jsonb->>'filename'), '')
-) IS NOT NULL`;
+export const RULING_HAS_TITLE = HAS_TITLE_SQL;
 
 /**
  * Which corpora go in, and at what path.

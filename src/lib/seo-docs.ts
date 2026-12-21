@@ -1,5 +1,6 @@
 import { prisma } from "./prisma";
 import { RULING_HAS_TITLE } from "./sitemap-documents";
+import { TITLE_VALUE_SQL } from "./tagit-title-sql";
 
 /**
  * Internal linking and descriptions for the document pages (/rulings/[id],
@@ -22,12 +23,7 @@ const RELATED_EACH_SIDE = 4;
 
 /** Rulings in the same scope with the nearest ids, titled ones only. */
 export async function relatedRulings(scopeId: number, docId: number): Promise<DocLink[]> {
-  const nameExpr = `COALESCE(
-    NULLIF(TRIM(data::jsonb->'ai'->>'שם_התיק'), ''),
-    NULLIF(TRIM(data::jsonb->'meta'->>'case_name'), ''),
-    NULLIF(TRIM(data::jsonb->>'case_name'), ''),
-    NULLIF(TRIM(data::jsonb->>'filename'), '')
-  )`;
+  const nameExpr = TITLE_VALUE_SQL;
   try {
     const rows = await prisma.$queryRawUnsafe<{ doc_id: number; name: string }[]>(
       `(SELECT doc_id, ${nameExpr} AS name FROM tagit_docs

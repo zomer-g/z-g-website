@@ -14,6 +14,10 @@ cd "$(dirname "$0")"
 if [ "${RUN_MIGRATIONS:-true}" = "true" ]; then
   npx prisma db push || echo "[launch] prisma db push FAILED; serving with the existing schema"
   npx tsx prisma/ensure-dashboard-content.ts || echo "[launch] ensure-dashboard-content FAILED"
+  # Stored titles for mirrored rulings (see src/lib/tagit-title-sql.ts). In the
+  # background: the first run reads every document once and takes minutes;
+  # later runs find nothing to do.
+  node --import tsx scripts/backfill-tagit-titles.ts &
 fi
 
 # Mirror syncs (TAG-IT rulings, guidelines, conditional arrangements), which

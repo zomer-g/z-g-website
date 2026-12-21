@@ -31,6 +31,7 @@
  * schema catalog.
  */
 
+import { storedTitle } from "./tagit-title-sql";
 import { prisma } from "@/lib/prisma";
 import {
   fetchUpstreamRulingsPage,
@@ -105,16 +106,24 @@ async function upsertBatch(scopeId: number, items: UpstreamRulingItem[]) {
     const base = params.length;
     params.push(scopeId, docId, JSON.stringify(item), parseDocDate(item));
     values.push(
-      `($${base + 1}, $${base + 2}, $${base + 3}::jsonb, $${base + 4}::timestamptz, now())`,
+      `($${base + 1}, $${base + 2}, $${base + 3}::jsonb, $${base + 4}::timestamptz, ${storedTitle(`$${base + 3}::jsonb`)}, now())`,
     );
   }
   if (values.length === 0) return;
+  // Most rows of a sync come back unchanged. Rewriting `data` for them cost
+  // ~10 s per batch (pg_stat_statements, 2026-12-21): a new TOAST copy of the
+  // ~27 KB document and a fresh entry in the GIN index for every row. Keeping
+  // the stored value when it is equal leaves the TOAST pointer and every
+  // indexed column untouched, so the update is a cheap in-page (HOT) one that
+  // only moves synced_at, which the full walk's prune still needs.
   await prisma.$executeRawUnsafe(
-    `INSERT INTO tagit_docs (scope_id, doc_id, data, document_date, synced_at)
+    `INSERT INTO tagit_docs (scope_id, doc_id, data, document_date, title, synced_at)
      VALUES ${values.join(", ")}
      ON CONFLICT (scope_id, doc_id) DO UPDATE
-       SET data = EXCLUDED.data,
+       SET data = CASE WHEN tagit_docs.data IS DISTINCT FROM EXCLUDED.data
+                       THEN EXCLUDED.data ELSE tagit_docs.data END,
            document_date = EXCLUDED.document_date,
+           title = EXCLUDED.title,
            synced_at = now()`,
     ...params,
   );

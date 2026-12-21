@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { HAS_TITLE_SQL, TITLE_VALUE_SQL } from "@/lib/tagit-title-sql";
 import { prisma } from "@/lib/prisma";
 import { getPageContent } from "@/lib/content";
 import { queryMirrorPage } from "@/lib/rulings-mirror";
@@ -65,12 +66,7 @@ async function pageBaseFilter(slug: string): Promise<FilterExpression | null> {
 
 // Same title chain the detail page uses, so nothing here links to a page
 // that renders as "ללא שם".
-const TITLE_SQL = `COALESCE(
-          NULLIF(TRIM(data::jsonb->'ai'->>'שם_התיק'), ''),
-          NULLIF(TRIM(data::jsonb->'meta'->>'case_name'), ''),
-          NULLIF(TRIM(data::jsonb->>'case_name'), ''),
-          NULLIF(TRIM(data::jsonb->>'filename'), '')
-        )`;
+const TITLE_SQL = TITLE_VALUE_SQL;
 
 function itemTitle(item: Record<string, unknown>): string {
   const ai = (item.ai ?? {}) as Record<string, unknown>;
@@ -109,7 +105,7 @@ async function loadRulings(
     `SELECT doc_id, ${TITLE_SQL} AS title
      FROM tagit_docs
      WHERE scope_id = $1
-       AND ${TITLE_SQL} IS NOT NULL
+       AND ${HAS_TITLE_SQL}
      ORDER BY document_date DESC NULLS LAST, doc_id DESC
      LIMIT $2`,
     scopeId,

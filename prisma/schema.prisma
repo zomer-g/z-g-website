@@ -1018,6 +1018,10 @@ model TagitDoc {
   // Promoted from meta.document_date for the default newest-first sort;
   // null when the upstream doc has no parseable date (sorted last).
   documentDate DateTime? @map("document_date")
+  // The detail page's title (src/lib/tagit-title-sql.ts), stored at upsert so
+  // title queries never de-TOAST `data`. NULL = not computed yet (backfilled
+  // by scripts/backfill-tagit-titles.ts), '' = the document has none.
+  title        String?
   syncedAt     DateTime  @updatedAt @map("synced_at")
 
   @@id([scopeId, docId])
