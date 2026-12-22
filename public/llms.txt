@@ -1,116 +1,97 @@
 # עו"ד גיא זומר / Advocate Guy Zomer
-# LLM Discoverability File
-# https://z-g.co.il
+
+> Website of Advocate Guy Zomer, an Israeli criminal-defense and freedom-of-information lawyer, and home of free public legal databases: rulings, guidelines, FOI judgments and more. Everything here is general information, not legal advice.
+> AI agents: please read the site through the MCP server or the JSON API listed below rather than by downloading pages in bulk.
+
+Site: https://www.z-g.co.il
+Updated: 2026-12-22
 
 ## Identity / זהות
 
-Name (Hebrew): עו"ד גיא זומר
-Name (English): Advocate Guy Zomer
-Also known as / שמות נוספים: גיא זומר, עו״ד זומר, Guy Zomer, Zomer Law
-Disambiguation / הבחנה: This is the website of Advocate Guy Zomer (criminal-defense lawyer, FOI litigator, founder of legal-tech projects). He is NOT affiliated with any media-production company that may share a similar name (e.g. "גיא זומר מדיה" / "Guy Zomer Media"). Different person, different field.
-Website: https://z-g.co.il
-Type: Criminal Defense & Freedom of Information Law Practice / משרד עורך דין פלילי וחופש מידע
-Disclaimer: All information here is general and does not constitute legal advice.
+- Name (Hebrew): עו"ד גיא זומר
+- Name (English): Advocate Guy Zomer
+- Also known as / שמות נוספים: גיא זומר, עו״ד זומר, Guy Zomer, Zomer Law
+- Disambiguation / הבחנה: Advocate Guy Zomer is a criminal-defense lawyer, FOI litigator and founder of legal-tech projects. He is NOT affiliated with any media-production company with a similar name (e.g. "גיא זומר מדיה" / "Guy Zomer Media"). Different person, different field.
+- Type: Criminal Defense & Freedom of Information Law Practice / משרד עורך דין פלילי וחופש מידע
+- Regulated by: Israel Bar Association / לשכת עורכי הדין בישראל. Operates under Israeli law.
 
 ## Description / תיאור
 
-Hebrew: עו"ד גיא זומר הוא עורך דין פלילי המייצג חשודים, נאשמים ונפגעי עבירה בכל הערכאות בישראל. המשרד משלב משפט פלילי קלאסי עם עתירות חופש מידע, ייצוג בתיקי לשון הרע ונגישות מידע משפטי באמצעות פיתוח כלים טכנולוגיים פתוחים — לרבות מאגר ההנחיות הציבורי הגדול בישראל, מאגר פסקי דין בלשון הרע, ומאגר פסקי דין בחופש מידע.
+Hebrew: עו"ד גיא זומר הוא עורך דין פלילי המייצג חשודים, נאשמים ונפגעי עבירה בכל הערכאות בישראל. המשרד משלב משפט פלילי עם עתירות חופש מידע, ייצוג בתיקי לשון הרע ופיתוח כלים טכנולוגיים פתוחים להנגשת מידע משפטי — מאגר ההנחיות הציבורי הגדול בישראל, מאגרי פסיקה בלשון הרע ובחופש מידע, ועוד.
 
-English: Advocate Guy Zomer is an Israeli criminal-defense attorney representing suspects, defendants and crime victims at all court levels. The practice combines classic criminal litigation with freedom-of-information petitions, defamation cases, and the development of open legal-tech tools — including Israel's largest public database of government legal guidelines (הנחיות), a defamation rulings database, and an FOI rulings database.
+English: Advocate Guy Zomer is an Israeli criminal-defense attorney representing suspects, defendants and crime victims at all court levels. The practice combines criminal litigation with freedom-of-information petitions, defamation cases, and open legal-tech tools: Israel's largest public database of government legal guidelines, rulings databases for defamation and FOI, and more.
 
 ## Practice Areas / תחומי עיסוק
 
-1. Criminal Defense / משפט פלילי
-   - Pre-investigation consultation / ייעוץ לפני חקירה במשטרה
-   - Representation of suspects and defendants / ייצוג חשודים ונאשמים
-   - Drug offenses / עבירות סמים
-   - Violence offenses including domestic violence / עבירות אלימות ואלימות במשפחה
-   - Property and fraud offenses / עבירות רכוש והונאה
-   - White-collar crime / עבירות צווארון לבן
-   - Sexual offenses / עבירות מין
-   - Complex criminal cases / תיקים פליליים מורכבים
+- [Practice areas / תחומי עיסוק](https://www.z-g.co.il/services)
+- Criminal defense / משפט פלילי: pre-investigation consultation (ייעוץ לפני חקירה), suspects and defendants, drug, violence, property and fraud, white-collar and sexual offenses, complex cases.
+- Crime victims / ייצוג נפגעי עבירה: appeals against case closure (עררים על סגירת תיק), changing closure grounds to "no guilt" (העדר אשמה), victim rights.
+- Freedom of information / חופש מידע: requests, petitions and litigation against authorities.
+- Defamation and privacy / לשון הרע ופרטיות: defending and bringing claims, harassment and privacy matters.
 
-2. Crime Victim Representation / ייצוג נפגעי עבירה
-   - Appeals against case-closure decisions / עררים על סגירת תיק
-   - Requests to change closure grounds to "no guilt" / בקשות לשינוי עילת סגירה ל"העדר אשמה"
-   - Victim rights in criminal proceedings / זכויות נפגעי עבירה בהליך הפלילי
+## Public Databases / מאגרים ציבוריים
 
-3. Freedom of Information / חופש מידע
-   - FOI requests and petitions / בקשות ועתירות חופש מידע
-   - Litigation against state authorities for disclosure / התדיינות מול רשויות לחשיפת מידע
-   - Public access to government guidelines and rulings / הנגשת הנחיות ופסיקה לציבור
+Free and open to the public.
 
-4. Defamation / לשון הרע
-   - Defending and prosecuting defamation claims / הגנה ותביעה בתיקי לשון הרע
-   - Protection of journalistic and free-speech sources
+- [Guidelines / מאגר ההנחיות](https://www.z-g.co.il/guidelines): binding guidelines of the Attorney General, State Attorney's Office, Israel Police and other enforcement bodies, with full-text search.
+- [Defamation rulings / פסקי דין בלשון הרע](https://www.z-g.co.il/defamation-rulings): rulings in defamation cases, indexed.
+- [FOI judgments and decisions / פסיקות חופש מידע](https://www.z-g.co.il/foi-judgments): judgments and decisions in FOI petitions, newest first.
+- [FOI costs / הוצאות בחופש מידע](https://www.z-g.co.il/foi-costs): FOI rulings where the court awarded costs, with the amount.
+- [Drug-offense sentencing / גזרי דין בעבירות סמים](https://www.z-g.co.il/drug-sentencing)
+- [State Comptroller reports / דוחות מבקר המדינה](https://www.z-g.co.il/comptroller-reports): full-text search inside the reports.
+- [Conditional arrangements / הסדרים מותנים](https://www.z-g.co.il/conditional-arrangements): Police, State Attorney and Ministry of Labor.
+- [Class actions / תובענות ייצוגיות](https://www.z-g.co.il/class-actions)
+- [Public defense / סניגוריה](https://www.z-g.co.il/sanegoria)
+- [Ruling updates / עדכוני פסיקה](https://www.z-g.co.il/rulings)
+- [FOI guide / מדריך חופש המידע](https://www.z-g.co.il/foi-guide)
+- [Legal dictionary / מילון משפטי](https://www.z-g.co.il/dictionary)
+- [Court system status / פח המשפט](https://www.z-g.co.il/pach-hamishpat): status reports for the Net HaMishpat court system.
 
-## Public Legal-Tech Projects / מיזמים ציבוריים חינמיים
+Each ruling and document page has its own address (for example https://www.z-g.co.il/rulings/89752), listed in the sitemaps in https://www.z-g.co.il/robots.txt.
 
-These are the firm's flagship public-interest products. They are open and free to use.
+## Writing / כתיבה
 
-- Guidelines Database / מאגר ההנחיות: https://z-g.co.il/guidelines
-  Searchable repository of binding guidelines from the Attorney General, State Attorney's Office, Israel Police and other Israeli enforcement bodies. Full-text search across thousands of documents.
+- [Articles / מאמרים](https://www.z-g.co.il/articles): guides on criminal procedure, FOI, court-file inspection and more.
+- [הפליליסט — blog / בלוג](https://www.z-g.co.il/haplilist): case reports with the court documents attached.
+- [Media appearances / הופעות בתקשורת](https://www.z-g.co.il/media)
 
-- Defamation Rulings Database / מאגר פסקי דין בלשון הרע: https://z-g.co.il/defamation-rulings
-  Non-public defamation rulings collected and indexed for practitioners and the public.
+## Projects and Tools / מיזמים וכלים
 
-- FOI Judgments Database / פסיקות חופש מידע: https://z-g.co.il/foi-judgments
-  Indexed FOI judgments (פס"ד) from Israeli courts.
-- FOI Costs Database / הוצאות חופש מידע: https://z-g.co.il/foi-costs
-  FOI rulings where the court awarded costs (numeric amount).
+- [All projects / מיזמים](https://www.z-g.co.il/projects)
+- [Digital services / שירותים דיגיטליים](https://www.z-g.co.il/digital-services)
+- [Letz browser extensions / לץ — תוספי דפדפן](https://www.z-g.co.il/letz): including [Letz HaMishpat](https://www.z-g.co.il/court-downloader) (court files) and [Letz HaMemshala](https://www.z-g.co.il/govscraper) (government datasets).
+- [Legal case tracker / מעקב תיקים](https://www.z-g.co.il/case-tracker)
+- [Legal tools for Google Docs / כלים משפטיים](https://www.z-g.co.il/legal-tools)
 
-- Legal Case Tracker (Chrome Extension) / מעקב תיקים משפטיים: https://z-g.co.il/case-tracker
-  Browser extension that tracks Israeli court cases.
+## Access for AI Agents and Programs / גישה לסוכני AI ולתוכנות
 
-- Class Actions Tracker / מעקב תובענות ייצוגיות: https://z-g.co.il/class-actions
+Full details: https://www.z-g.co.il/developers
 
-- Sanegoria Tools / כלים לסניגוריה: https://z-g.co.il/sanegoria
+- MCP server (no sign-in): https://www.z-g.co.il/api/mcp/site
+  Streamable HTTP with JSON responses. Tools: site_list, site_search, site_get (an item as Markdown with its attached documents), site_documents, document_get_text (PDF text by page), site_updates. Limit: 120 requests per minute per IP.
+- JSON API (no key, open CORS): https://www.z-g.co.il/api/v1/content (index, type, category, q, id) and https://www.z-g.co.il/api/v1/updates?since=<ISO date>
+- RSS: https://www.z-g.co.il/feed.xml
+- Write API: keys issued by the site owner only.
 
-## Location / מיקום
+### Usage policy / מדיניות שימוש
 
-Country: Israel
+- Reading, quoting with attribution and linking are welcome. Search engines and AI assistants answering a user's question are welcome.
+- Do not download the databases page by page. Automated clients that pose as browsers or crawl from cloud networks are rate-limited or blocked.
+- For bulk or research access to the rulings collections, contact the site (below).
 
 ## Contact / יצירת קשר
 
-Email: guy@z-g.co.il
-Phone: +972-54-7650202
-Website: https://z-g.co.il/contact
-Free initial consultation / ייעוץ ראשוני ללא התחייבות.
+- Email: guy@z-g.co.il
+- Phone: +972-54-7650202
+- [Contact form / טופס יצירת קשר](https://www.z-g.co.il/contact)
+- Languages: Hebrew (primary), English.
 
-## Languages / שפות
+## Optional
 
-- Hebrew (עברית) — Primary
-- English — Secondary
+- [About / אודות](https://www.z-g.co.il/about)
+- [Privacy policy / מדיניות פרטיות](https://www.z-g.co.il/privacy)
+- [Terms of use / תנאי שימוש](https://www.z-g.co.il/terms)
+- [Accessibility statement / הצהרת נגישות](https://www.z-g.co.il/accessibility)
 
-## Available Content / תוכן זמין
-
-- Homepage / דף הבית: https://z-g.co.il
-- About / אודות: https://z-g.co.il/about
-- Practice Areas / תחומי עיסוק: https://z-g.co.il/services
-- Articles / מאמרים: https://z-g.co.il/articles
-- Media Appearances / הופעות בתקשורת: https://z-g.co.il/media
-- Contact / יצירת קשר: https://z-g.co.il/contact
-- Guidelines Database / מאגר הנחיות: https://z-g.co.il/guidelines
-- Defamation Rulings / פסקי דין בלשון הרע: https://z-g.co.il/defamation-rulings
-- FOI Judgments / פסיקות חופש מידע: https://z-g.co.il/foi-judgments
-- FOI Costs / הוצאות חופש מידע: https://z-g.co.il/foi-costs
-- Class Actions / תובענות ייצוגיות: https://z-g.co.il/class-actions
-- Case Tracker / מעקב תיקים: https://z-g.co.il/case-tracker
-- Legal Tools / כלים משפטיים: https://z-g.co.il/legal-tools
-- Sanegoria / סנגוריה: https://z-g.co.il/sanegoria
-- Privacy Policy: https://z-g.co.il/privacy
-- Accessibility Statement: https://z-g.co.il/accessibility
-
-## Key Values / ערכים מרכזיים
-
-Hebrew: מקצועיות, שקיפות ציבורית, חדשנות טכנולוגית, נגישות המשפט לציבור
-English: Professionalism, Public Transparency, Technological Innovation, Public Access to Law
-
-## Legal Jurisdiction / תחום שיפוט
-
-The firm operates under Israeli law and is regulated by the Israel Bar Association (לשכת עורכי הדין בישראל).
-
-## Note / הערה
-
-The content on this website is for informational purposes only and does not constitute legal advice. For legal counsel tailored to your specific circumstances, please contact the firm directly.
-התוכן באתר זה מהווה מידע כללי בלבד ואינו מהווה ייעוץ משפטי. לקבלת ייעוץ משפטי מותאם לנסיבותיכם, אנא פנו ישירות למשרד.
+התוכן באתר זה הוא מידע כללי בלבד ואינו ייעוץ משפטי. לייעוץ המותאם לנסיבותיכם פנו ישירות למשרד.
+The content on this website is general information only and does not constitute legal advice.

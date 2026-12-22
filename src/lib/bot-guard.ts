@@ -298,7 +298,8 @@ export function checkRequest(
 
 /** Paths the guard looks at: pages and the sitemaps, not APIs or files. */
 export function isGuardedPath(pathname: string): boolean {
-  if (pathname === "/robots.txt") return false;
+  // The files that tell crawlers and AI agents the rules must reach them all.
+  if (pathname === "/robots.txt" || pathname === "/llms.txt") return false;
   return !(
     pathname.startsWith("/api/") ||
     pathname.startsWith("/_next/") ||

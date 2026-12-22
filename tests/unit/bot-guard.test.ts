@@ -134,6 +134,6 @@ test("writes a summary line every ten minutes, by network prefix only", () => {
 
 test("guards pages and sitemaps, not APIs, files or robots.txt", () => {
   for (const p of ["/", "/rulings/89752", "/sitemap-docs/3", "/sitemap.xml"]) assert.ok(isGuardedPath(p), p);
-  for (const p of ["/api/rulings", "/_next/static/x.js", "/uploads/a.pdf", "/admin/posts", "/robots.txt", "/.well-known/x"])
+  for (const p of ["/api/rulings", "/_next/static/x.js", "/uploads/a.pdf", "/admin/posts", "/robots.txt", "/llms.txt", "/.well-known/x"])
     assert.ok(!isGuardedPath(p), p);
 });
