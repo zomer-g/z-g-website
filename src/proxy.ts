@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { isCanonicalHost } from "@/lib/site";
 import { getPrivateFiles, uploadNameFromPath } from "@/lib/private-files";
 import { buildCsp } from "@/lib/csp";
+import { checkRequest, guardConfig, isGuardedPath } from "@/lib/bot-guard";
+import { getClientIp } from "@/lib/rate-limit";
 
 // N18: a fresh nonce per request for the page CSP. Next.js reads it back from
 // the request's Content-Security-Policy header and puts it on its own inline
@@ -40,6 +42,33 @@ export default auth(async (req) => {
   if (host?.toLowerCase().split(":")[0] === "z-g.co.il") {
     const url = new URL(req.nextUrl.pathname + req.nextUrl.search, "https://www.z-g.co.il");
     return NextResponse.redirect(url, 301);
+  }
+
+  // Crawlers copying the rulings corpus (see bot-guard.ts). Pages on the
+  // public host only: the platform's health checks reach the app on its own
+  // hostname and must never be refused.
+  if (host?.toLowerCase().split(":")[0] === "www.z-g.co.il" && isGuardedPath(pathname)) {
+    const verdict = checkRequest(
+      {
+        ip: getClientIp(req),
+        userAgent: req.headers.get("user-agent"),
+        isAdmin: req.auth?.user?.role === "ADMIN",
+      },
+      guardConfig(),
+    );
+    if (verdict.action === "block") {
+      return new NextResponse(
+        verdict.status === 429 ? "Too many requests" : "Forbidden",
+        {
+          status: verdict.status,
+          headers: {
+            "Cache-Control": "no-store",
+            "Content-Type": "text/plain; charset=utf-8",
+            ...(verdict.status === 429 ? { "Retry-After": "3600" } : {}),
+          },
+        },
+      );
+    }
   }
 
   // Files an admin marked non-public (/admin/files) answer 404 to everyone
