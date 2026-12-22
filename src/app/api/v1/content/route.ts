@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { CONTENT_TYPES, getContent, listContent, searchContent } from "@/lib/site-content-mcp";
-import { getClientIp, rateLimit } from "@/lib/rate-limit";
+import { getClientIp, humanPaceLimit } from "@/lib/rate-limit";
 
 /**
  * Public, read-only REST view of everything published on the site — the same
@@ -27,8 +27,13 @@ export function OPTIONS() {
 }
 
 export async function GET(req: NextRequest) {
-  const limited = rateLimit(`content-api:${getClientIp(req)}`, { limit: 60, windowMs: 60_000 });
-  if (limited) return limited;
+  // The same human-pace budget as the MCP server's tool calls (rate-limit.ts).
+  const limited = humanPaceLimit(getClientIp(req));
+  if (limited) {
+    for (const [k, v] of Object.entries(CORS)) limited.headers.set(k, v);
+    limited.headers.set("Cache-Control", "no-store");
+    return limited;
+  }
 
   const sp = req.nextUrl.searchParams;
   const param = (k: string) => sp.get(k)?.trim().slice(0, 300) || undefined;

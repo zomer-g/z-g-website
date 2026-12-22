@@ -411,12 +411,14 @@ async function handleRpc(req: JsonRpcRequest): Promise<JsonRpcResponse | null> {
   }
 }
 
-const MAX_RPC_BATCH = 20;
+const MAX_RPC_BATCH = 5;
 const MAX_RPC_BODY_BYTES = 256 * 1024;
 
 export async function POST(req: NextRequest) {
-  const { rateLimit, getClientIp } = await import("@/lib/rate-limit");
-  const limited = rateLimit(`mcp-site:${getClientIp(req)}`, { limit: 120, windowMs: 60_000 });
+  const { rateLimit, getClientIp, humanPaceLimit } = await import("@/lib/rate-limit");
+  const ip = getClientIp(req);
+  // A flood guard on raw HTTP requests; the real budget is per tool call below.
+  const limited = rateLimit(`mcp-site:${ip}`, { limit: 120, windowMs: 60_000 });
   if (limited) return limited;
 
   const parsed = await readJsonBody<JsonRpcRequest | JsonRpcRequest[]>(req, MAX_RPC_BODY_BYTES);
@@ -432,6 +434,16 @@ export async function POST(req: NextRequest) {
       status: 400,
       headers: CORS,
     });
+  }
+  // Each tool call spends the caller's human-pace budget (rate-limit.ts),
+  // shared with /api/v1/content. The handshake (initialize, tools/list) is free.
+  const toolCalls = requests.filter((r) => r?.method === "tools/call").length;
+  if (toolCalls > 0) {
+    const paced = humanPaceLimit(ip, toolCalls);
+    if (paced) {
+      for (const [k, v] of Object.entries(CORS)) paced.headers.set(k, v);
+      return paced;
+    }
   }
   const responses: JsonRpcResponse[] = [];
   for (const r of requests) {

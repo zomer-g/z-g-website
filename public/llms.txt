@@ -68,8 +68,9 @@ Each ruling and document page has its own address (for example https://www.z-g.c
 Full details: https://www.z-g.co.il/developers
 
 - MCP server (no sign-in): https://www.z-g.co.il/api/mcp/site
-  Streamable HTTP with JSON responses. Tools: site_list, site_search, site_get (an item as Markdown with its attached documents), site_documents, document_get_text (PDF text by page), site_updates. Limit: 120 requests per minute per IP.
+  Streamable HTTP with JSON responses. Tools: site_list, site_search, site_get (an item as Markdown with its attached documents), site_documents, document_get_text (PDF text by page), site_updates.
 - JSON API (no key, open CORS): https://www.z-g.co.il/api/v1/content (index, type, category, q, id) and https://www.z-g.co.il/api/v1/updates?since=<ISO date>
+- Limits: both are for a person working with an AI assistant, not for collecting the site's content. Per IP, shared by the MCP server and /api/v1/content: 20 calls a minute, 150 an hour, 400 a day. Every tool call counts, including inside a batch (at most 5 per request). Over the limit: HTTP 429 with Retry-After.
 - RSS: https://www.z-g.co.il/feed.xml
 - Write API: keys issued by the site owner only.
 

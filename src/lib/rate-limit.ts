@@ -105,6 +105,46 @@ export function tryConsumeBudget(
   return true;
 }
 
+// ---------------------------------------------------------------------------
+// Human-pace limit for the open read interfaces (MCP server, content API).
+//
+// These are meant for a person asking an AI assistant about the site: a burst
+// of searches for one question, a long session at most. Anything faster is
+// systematic collection of the content, which the site does not allow. One
+// budget per IP is shared by every interface that uses it, so switching from
+// the MCP server to the JSON API does not double it, and each tool call in a
+// JSON-RPC batch counts on its own.
+export const HUMAN_PACE = [
+  { name: "minute", limit: 20, windowMs: 60_000 },
+  { name: "hour", limit: 150, windowMs: 3_600_000 },
+  { name: "day", limit: 400, windowMs: 86_400_000 },
+] as const;
+
+/**
+ * Spend `units` calls from an IP's human-pace budget.
+ * @returns null if allowed, or a 429 NextResponse naming when to retry.
+ */
+export function humanPaceLimit(ip: string, units = 1): NextResponse | null {
+  for (let u = 0; u < units; u++) {
+    for (const w of HUMAN_PACE) {
+      const key = `human-pace:${w.name}:${ip}`;
+      if (rateLimit(key, { limit: w.limit, windowMs: w.windowMs })) {
+        const resetAt = store.get(key)?.resetAt ?? Date.now() + w.windowMs;
+        const retryAfter = Math.max(1, Math.ceil((resetAt - Date.now()) / 1000));
+        return NextResponse.json(
+          {
+            error:
+              `Rate limit: at most ${w.limit} calls per ${w.name} per address. ` +
+              "This interface is for people using AI assistants, not for collecting the site's content.",
+          },
+          { status: 429, headers: { "Retry-After": String(retryAfter) } },
+        );
+      }
+    }
+  }
+  return null;
+}
+
 /**
  * Extract client IP from request headers.
  *
