@@ -37,7 +37,7 @@ const GOOD_BOTS =
 
 /** Scripted clients and scrapers that ignore robots.txt or crawl hard. */
 const DEFAULT_BAD_UA =
-  /HeadlessChrome|PhantomJS|Puppeteer|Playwright|python-requests|python-urllib|python-httpx|aiohttp|httpx|Go-http-client|okhttp|Java\/|libwww-perl|Scrapy|node-fetch|axios\/|undici|Bytespider|PetalBot|MJ12bot|DotBot|SemrushBot|AhrefsBot|DataForSeoBot|Barkrowler|BLEXBot|serpstatbot|ImagesiftBot|Amazonbot|SeekportBot|Sogou|YisouSpider|zoominfobot|MauiBot|AwarioBot/i;
+  /HeadlessChrome|PhantomJS|Puppeteer|Playwright|python-requests|python-urllib|python-httpx|aiohttp|httpx|Go-http-client|okhttp|Java\/|libwww-perl|Scrapy|node-fetch|axios\/|undici|Bytespider|PetalBot|MJ12bot|DotBot|SemrushBot|AhrefsBot|DataForSeoBot|Barkrowler|BLEXBot|serpstatbot|ImagesiftBot|Amazonbot|SeekportBot|Sogou|YisouSpider|zoominfobot|MauiBot|AwarioBot|MirendilBot/i;
 
 export interface GuardConfig {
   mode: GuardMode;

@@ -58,6 +58,7 @@ test("lets a normal browser through and refuses scripted clients", () => {
     "python-requests/2.31",
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 HeadlessChrome/120.0.0.0 Safari/537.36",
     "Mozilla/5.0 (compatible; Bytespider; spider-feedback@bytedance.com)",
+    "MirendilBot/1.0 (+https://crawler.mirendil.dev/bot)",
   ]) {
     const v = checkRequest({ ip: "5.6.7.8", userAgent: ua, isAdmin: false, now: T0 }, cfg, quiet);
     assert.equal(v.action, "block", String(ua));
