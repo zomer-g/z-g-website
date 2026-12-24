@@ -296,6 +296,18 @@ export function checkRequest(
   return verdict;
 }
 
+/**
+ * Would this client be refused whatever its volume: a listed user agent or a
+ * blocked network? Used by file-guard.ts, which keeps its own budgets.
+ */
+export function isRefusedClient(ip: string, userAgent: string | null, config: GuardConfig): boolean {
+  if (config.mode !== "enforce") return false;
+  const ua = (userAgent ?? "").trim();
+  if (ua && (config.badUa.test(ua) || config.extraBadUa?.test(ua))) return true;
+  const parsed = parseIp(ip);
+  return parsed !== null && config.blockedCidrs.some((c) => inCidr(parsed, c));
+}
+
 /** Paths the guard looks at: pages and the sitemaps, not APIs or files. */
 export function isGuardedPath(pathname: string): boolean {
   // The files that tell crawlers and AI agents the rules must reach them all.

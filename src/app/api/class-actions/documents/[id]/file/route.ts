@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { upstreamFileResponse } from "@/lib/upstream-file";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
+import { guardFile } from "@/lib/file-guard";
 
 const UPSTREAM = "https://tag-it.biz/api/public/class-action/documents";
 
@@ -23,6 +24,10 @@ export async function GET(
   if (!Number.isInteger(id) || id <= 0) {
     return NextResponse.json({ error: "Invalid id" }, { status: 400 });
   }
+
+  // Bulk download spread over many addresses: see src/lib/file-guard.ts.
+  const guarded = await guardFile(req);
+  if (guarded) return guarded;
 
   try {
     // 30s for the response headers only: the body is streamed to the client,

@@ -22,8 +22,10 @@ export function FileDownloadFallback({
 }) {
   return (
     <a
+      // No `download` attribute: the server already sends an attachment, and with
+      // it the browser reports a failed download instead of showing the check
+      // page of src/lib/file-guard.ts.
       href={fileDownloadHref(href)}
-      download
       onClick={(e) => e.stopPropagation()}
       className={cn(
         "relative z-10 inline-block text-xs text-gray-600 underline underline-offset-2",

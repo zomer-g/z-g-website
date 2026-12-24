@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { upstreamFileResponse } from "@/lib/upstream-file";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
+import { guardFile } from "@/lib/file-guard";
 import { checkFileScope } from "@/lib/tagit-file-scopes";
 import { isAdminViewer } from "@/lib/admin-viewer";
 
@@ -35,6 +36,10 @@ export async function GET(
   if (!Number.isInteger(id) || id <= 0) {
     return NextResponse.json({ error: "Invalid id" }, { status: 400 });
   }
+
+  // Bulk download spread over many addresses: see src/lib/file-guard.ts.
+  const guarded = await guardFile(req);
+  if (guarded) return guarded;
 
   // Only documents from scopes the site shows (TAGIT_FILE_SCOPES). The
   // session is read only when the check did not pass, so the common case

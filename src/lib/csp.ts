@@ -60,7 +60,8 @@ export function buildCsp(nonce?: string): string {
     `connect-src 'self' https://www.google-analytics.com https://he.wikisource.org${sentry ? ` ${sentry}` : ""}`,
     // YouTube's no-cookie player, for recordings embedded in /media cards;
     // "מפה לעם" maps embedded in articles (omapEmbed node, src/lib/omap.ts).
-    "frame-src 'self' https://www.youtube-nocookie.com https://omap.org.il",
+    // Cloudflare Turnstile, the check in src/lib/file-guard.ts, when it has a key.
+    `frame-src 'self' https://www.youtube-nocookie.com https://omap.org.il${process.env.TURNSTILE_SITE_KEY ? " https://challenges.cloudflare.com" : ""}`,
     "frame-ancestors 'self'",
     "base-uri 'self'",
     "form-action 'self'",
