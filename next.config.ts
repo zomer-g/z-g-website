@@ -33,6 +33,9 @@ const nextConfig: NextConfig = {
   // a build that must finish inside xhostd's 600 s limit, and repeats the
   // `npx tsc --noEmit` run before every push. Local `next build` still checks.
   typescript: { ignoreBuildErrors: process.env.SKIP_BUILD_TYPECHECK === "1" },
+  // Next starts a worker per CPU core. On the deploy host that was 11, and the
+  // build was killed for memory on 2026-12-28.
+  experimental: { cpus: 4 },
   // M14: always inline the browser DSN, as "" when unset. Next leaves an
   // undefined NEXT_PUBLIC_ var as a runtime lookup, which kept the Sentry
   // import in the client bundle; a constant "" lets the bundler drop it.

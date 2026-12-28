@@ -1,3 +1,4 @@
+import { upstreamErrorResponse } from "@/lib/upstream-error";
 import { guardData } from "@/lib/data-guard";
 import { NextRequest, NextResponse } from "next/server";
 import {
@@ -989,22 +990,15 @@ export async function GET(req: NextRequest) {
           });
         } catch (err) {
           if (err instanceof UpstreamError) {
-            return NextResponse.json(
-              {
-                error: "שגיאה ב-TAG-IT",
-                upstreamStatus: err.status,
-                upstreamBody: err.body.slice(0, 500),
-              },
-              { status: 502 },
-            );
+            return upstreamErrorResponse("rulings", err);
           }
           throw err;
         }
         if (docs === null) {
+          console.error("rulings:", "RULINGS_API_KEY (or CLASS_ACTION_API_KEY) not configured");
           return NextResponse.json(
             {
               error: "שגיאה בטעינת פסיקה",
-              detail: "RULINGS_API_KEY (or CLASS_ACTION_API_KEY) not configured",
             },
             { status: 502 },
           );
@@ -1093,22 +1087,15 @@ export async function GET(req: NextRequest) {
           });
         } catch (err) {
           if (err instanceof UpstreamError) {
-            return NextResponse.json(
-              {
-                error: "שגיאה ב-TAG-IT",
-                upstreamStatus: err.status,
-                upstreamBody: err.body.slice(0, 500),
-              },
-              { status: 502 },
-            );
+            return upstreamErrorResponse("rulings", err);
           }
           throw err;
         }
         if (docs === null) {
+          console.error("rulings:", "RULINGS_API_KEY (or CLASS_ACTION_API_KEY) not configured");
           return NextResponse.json(
             {
               error: "שגיאה בטעינת פסיקה",
-              detail: "RULINGS_API_KEY (or CLASS_ACTION_API_KEY) not configured",
             },
             { status: 502 },
           );
@@ -1194,10 +1181,10 @@ export async function GET(req: NextRequest) {
           textQuery: textQuery || undefined,
         });
         if (res === null) {
+          console.error("rulings:", "RULINGS_API_KEY (or CLASS_ACTION_API_KEY) not configured");
           return NextResponse.json(
             {
               error: "שגיאה בטעינת פסיקה",
-              detail: "RULINGS_API_KEY (or CLASS_ACTION_API_KEY) not configured",
             },
             { status: 502 },
           );
@@ -1206,14 +1193,7 @@ export async function GET(req: NextRequest) {
         cacheStatus = "MISS";
       } catch (err) {
         if (err instanceof UpstreamError) {
-          return NextResponse.json(
-            {
-              error: "שגיאה ב-TAG-IT",
-              upstreamStatus: err.status,
-              upstreamBody: err.body.slice(0, 500),
-            },
-            { status: 502 },
-          );
+          return upstreamErrorResponse("rulings", err);
         }
         throw err;
       }

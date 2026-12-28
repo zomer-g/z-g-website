@@ -1,3 +1,4 @@
+import { upstreamErrorResponse } from "@/lib/upstream-error";
 import { guardData } from "@/lib/data-guard";
 import { withStaleOnError } from "@/lib/stale-response";
 import { NextRequest, NextResponse } from "next/server";
@@ -210,12 +211,8 @@ async function getFresh(req: NextRequest) {
       fetchDocTypeFacets({ textQuery: q || undefined, baseFilter }),
     ]);
   } catch (err) {
-    // Surface TAG-IT's own error body verbatim (e.g. an unknown_field).
     if (err instanceof UpstreamError) {
-      return NextResponse.json(
-        { error: `Upstream ${err.status}: ${err.body.slice(0, 300)}` },
-        { status: 502 },
-      );
+      return upstreamErrorResponse("mmm", err);
     }
     console.error("mmm proxy error:", err);
     return NextResponse.json({ error: "Upstream fetch failed" }, { status: 502 });

@@ -1,3 +1,4 @@
+import { upstreamErrorResponse } from "@/lib/upstream-error";
 import { guardData } from "@/lib/data-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { fetchComptrollerById } from "@/lib/comptroller-upstream";
@@ -30,10 +31,7 @@ export async function GET(
     });
   } catch (err) {
     if (err instanceof UpstreamError) {
-      return NextResponse.json(
-        { error: `Upstream ${err.status}: ${err.body.slice(0, 300)}` },
-        { status: 502 },
-      );
+      return upstreamErrorResponse("comptroller document", err);
     }
     console.error("comptroller single-doc proxy error:", err);
     return NextResponse.json({ error: "Upstream fetch failed" }, { status: 502 });
