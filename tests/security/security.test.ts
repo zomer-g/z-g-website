@@ -1084,6 +1084,45 @@ test("#12f rulings file: an ADMIN may open a doc outside the shown scopes; GUEST
   });
 });
 
+test("#12g rulings file: with no copy in TAG-IT, a Knesset document comes from the Knesset's server only", async () => {
+  const { GET } = await import("@/app/api/rulings/documents/[id]/file/route");
+  const realFetch = globalThis.fetch;
+  process.env.RULINGS_API_KEY = "test-key";
+  const run = async (sourceUrl: string, knesset: () => Response) => {
+    const asked: string[] = [];
+    state.impl = { tagitDoc: { findFirst: async () => ({ scopeId: 14 }) } };
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      asked.push(url);
+      if (url.endsWith("/file")) return new Response("{}", { status: 410 });
+      if (url.startsWith("https://tag-it.biz/")) {
+        return Response.json({ total: 1, page: 1, size: 1, items: [{ id: 7007, source_url: sourceUrl, meta: {}, ai: {}, sql: {} }] });
+      }
+      return knesset();
+    }) as typeof fetch;
+    return { res: await GET(fileReq(7007, "203.0.113.126"), ctx("7007")), asked };
+  };
+  try {
+    const good = "https://fs.knesset.gov.il/globaldocs/MMM/x/2_x.pdf";
+    const ok = await run(good, () => new Response("%PDF-1.5 test"));
+    assert.equal(ok.res.status, 200);
+    assert.equal(ok.res.headers.get("content-type"), "application/pdf");
+
+    const down = await run(good, () => new Response("no", { status: 503 }));
+    assert.equal(down.res.status, 302);
+    assert.equal(down.res.headers.get("location"), good);
+
+    for (const bad of ["https://evil.example/x.pdf", "http://fs.knesset.gov.il/x.pdf", "https://fs.knesset.gov.il.evil.example/x.pdf"]) {
+      const { res, asked } = await run(bad, () => new Response("%PDF-1.5"));
+      assert.equal(res.status, 410);
+      assert.ok(!asked.includes(bad), `${bad} must not be fetched`);
+    }
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env.RULINGS_API_KEY;
+  }
+});
+
 // ============================================================================
 // #13 — M6: cross-process lease for the TAG-IT mirror walk
 // ============================================================================

@@ -27,6 +27,8 @@ export interface MmmDoc {
   topic?: string;
   // Short abstract shown on the card.
   summary?: string;
+  // The original file on the Knesset's server. TAG-IT keeps no copy of it.
+  source_url?: string;
   // Carry-through for any additional configured display fields.
   [key: string]: unknown;
 }

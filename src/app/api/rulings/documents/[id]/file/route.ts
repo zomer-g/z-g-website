@@ -4,11 +4,43 @@ import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { guardFile } from "@/lib/file-guard";
 import { checkFileScope } from "@/lib/tagit-file-scopes";
 import { isAdminViewer } from "@/lib/admin-viewer";
+import { fetchMmmById } from "@/lib/mmm-upstream";
 
 const UPSTREAM_BASE = process.env.TAGIT_API_URL || "https://tag-it.biz";
 
 function getApiKey() {
   return process.env.RULINGS_API_KEY || process.env.CLASS_ACTION_API_KEY;
+}
+
+/**
+ * TAG-IT answers 410 for the Knesset Research Center documents: it indexed the
+ * text and kept no file. Their original is on the Knesset's server, so stream
+ * it from there (the viewer on /mmm/[id] can only frame our own origin). If
+ * that server does not answer ours, send the visitor to it.
+ */
+async function knessetOriginal(id: number, download: boolean): Promise<Response | null> {
+  const url = (await fetchMmmById(id).catch(() => null))?.source_url;
+  if (!url) return null;
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 15_000);
+  try {
+    const res = await fetch(url, {
+      headers: { "Accept-Encoding": "identity" },
+      cache: "no-store",
+      redirect: "error",
+      signal: abort.signal,
+    });
+    if (res.ok && res.body) {
+      return await upstreamFileResponse(res, { download, fallbackName: `${id}.pdf` });
+    }
+    await res.body?.cancel();
+    console.error(`Rulings PDF proxy: Knesset server ${res.status} for ${id}`);
+  } catch (err) {
+    console.error(`Rulings PDF proxy: Knesset server failed for ${id}:`, err);
+  } finally {
+    clearTimeout(timer);
+  }
+  return NextResponse.redirect(url, { status: 302, headers: { "Cache-Control": "no-store" } });
 }
 
 /**
@@ -69,6 +101,15 @@ export async function GET(
       clearTimeout(headersTimer);
     }
 
+    const download = req.nextUrl.searchParams.get("download") === "1";
+    if (upstream.status === 410) {
+      const original = await knessetOriginal(id, download);
+      if (original) {
+        await upstream.body?.cancel();
+        return original;
+      }
+    }
+
     if (!upstream.ok || !upstream.body) {
       // The upstream error body stays in our logs, not in a public response.
       const detail = await upstream.text().catch(() => "");
@@ -80,7 +121,7 @@ export async function GET(
     }
 
     return await upstreamFileResponse(upstream, {
-      download: req.nextUrl.searchParams.get("download") === "1",
+      download,
       fallbackName: `${id}.pdf`,
     });
   } catch (err) {

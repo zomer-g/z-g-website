@@ -105,6 +105,13 @@ function resolveArray(item: UpstreamRulingItem, paths: readonly string[]): strin
   return [String(v)];
 }
 
+/** TAG-IT's link to the original, only if it is a file on the Knesset's own file server. */
+export function knessetFileUrl(raw: unknown): string | undefined {
+  if (typeof raw !== "string" || !URL.canParse(raw)) return undefined;
+  const url = new URL(raw);
+  return url.origin === "https://fs.knesset.gov.il" && !url.username ? url.href : undefined;
+}
+
 /** Map a raw TAG-IT scope-14 document onto the flat card shape. */
 export function mapMmmDoc(item: UpstreamRulingItem): MmmDoc {
   const categories = resolveArray(item, CATEGORY_PATHS);
@@ -120,6 +127,7 @@ export function mapMmmDoc(item: UpstreamRulingItem): MmmDoc {
     author: asStr(pick(item, FIELD_PATHS.author)),
     topic: asStr(pick(item, FIELD_PATHS.topic)),
     summary: asStr(pick(item, FIELD_PATHS.summary)),
+    source_url: knessetFileUrl(item.source_url),
   };
 }
 
