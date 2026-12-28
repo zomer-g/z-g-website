@@ -265,6 +265,23 @@ function DocumentRow({
   );
 }
 
+/* ─── Rulings heading ─── */
+
+const DEFAULT_RULINGS_HEADING = {
+  title: "הפסיקה הרלוונטית",
+  subtitle:
+    "פסקי הדין וההחלטות שעליהם נשענת העמדה המשפטית. איסוף מתמשך.",
+};
+
+/** Cases whose rulings are the story itself, not the case-law it leans on. */
+const RULINGS_HEADINGS: Record<string, typeof DEFAULT_RULINGS_HEADING> = {
+  "tolaat-hamishpat": {
+    title: "ההחלטות ופסקי הדין",
+    subtitle:
+      "ההחלטות ופסקי הדין בתיקים של תולעת המשפט, מהחדש לישן. כל מסמך נפתח כקובץ PDF מלא.",
+  },
+};
+
 /* ─── Component ─── */
 
 export async function CaseFile({
@@ -277,6 +294,7 @@ export async function CaseFile({
   const court = documents.filter((d) => d.category === "court");
   const rulings = documents.filter((d) => d.category === "ruling");
   const laws = documents.filter((d) => d.category === "law");
+  const rulingsHeading = RULINGS_HEADINGS[caseTag] ?? DEFAULT_RULINGS_HEADING;
 
   if (
     coverage.length === 0 &&
@@ -378,8 +396,8 @@ export async function CaseFile({
             id={`case-${caseTag}-rulings`}
             as={headingLevel}
             icon={Scale}
-            title="הפסיקה הרלוונטית"
-            subtitle="פסקי הדין וההחלטות שעליהם נשענת העמדה המשפטית. איסוף מתמשך."
+            title={rulingsHeading.title}
+            subtitle={rulingsHeading.subtitle}
             count={rulings.length}
           />
           <ul role="list" className="space-y-4">
