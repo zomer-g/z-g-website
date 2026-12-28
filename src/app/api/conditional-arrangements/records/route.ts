@@ -1,7 +1,11 @@
+import { guardData } from "@/lib/data-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { ensureData, queryArrangements, SyncInProgressError } from "@/lib/conditional-arrangements-db";
 
 export async function GET(req: NextRequest) {
+  const guarded = await guardData(req, "arrangements-records");
+  if (guarded) return guarded;
+
   // Ensure DB is populated.
   // On first deploy (empty DB): ensureData() starts a background sync and
   // throws SyncInProgressError immediately — we return 503 + Retry-After so

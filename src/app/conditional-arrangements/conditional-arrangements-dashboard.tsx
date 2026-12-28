@@ -1,5 +1,6 @@
 "use client";
 
+import { humanFetch } from "@/lib/human-fetch";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import type {
@@ -225,7 +226,7 @@ function ArrangementCard({ item }: { item: ConditionalArrangement }) {
     }
     setDetail({ status: "loading" });
     try {
-      const res = await fetch(
+      const res = await humanFetch(
         `/api/conditional-arrangements/detail?source=${item.source}&id=${ckanId}`,
       );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -401,7 +402,7 @@ export function ConditionalArrangementsDashboard({
       setError(null);
       setShowRetry(false);
       try {
-        const res = await fetch(
+        const res = await humanFetch(
           `/api/conditional-arrangements/records?${buildQs(f, s, ord)}`,
           { signal: controller.signal },
         );
@@ -443,7 +444,7 @@ export function ConditionalArrangementsDashboard({
   // typically hits Render's CDN cache rather than the DB.
   useEffect(() => {
     if (initialFacets) return; // already populated from SSR — no fetch needed
-    fetch("/api/conditional-arrangements/facets")
+    humanFetch("/api/conditional-arrangements/facets")
       .then((r) => r.json())
       .then((f: ArrangementsFacets) => setFacets(f))
       .catch(() => {}); // silent failure — dropdowns just stay empty

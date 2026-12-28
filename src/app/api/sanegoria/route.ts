@@ -1,3 +1,4 @@
+import { guardData } from "@/lib/data-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import type { SanegoriaData, SanegoriaFilterOptions, GroupedCount, MetricRow } from "@/types/sanegoria";
@@ -84,6 +85,8 @@ export async function GET(req: NextRequest) {
     windowMs: 60_000,
   });
   if (limited) return limited;
+  const guarded = await guardData(req);
+  if (guarded) return guarded;
 
   const params = req.nextUrl.searchParams;
 

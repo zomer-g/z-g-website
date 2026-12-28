@@ -1,3 +1,4 @@
+import { guardData } from "@/lib/data-guard";
 import { NextRequest, NextResponse } from "next/server";
 import type { Guideline } from "@/types/guideline";
 import { getGuidelinesApiKey } from "@/lib/guidelines-upstream";
@@ -20,6 +21,9 @@ export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const guarded = await guardData(req, "guideline-document");
+  if (guarded) return guarded;
+
   const apiKey = getGuidelinesApiKey();
   if (!apiKey) {
     return NextResponse.json({ error: "API not configured" }, { status: 503 });

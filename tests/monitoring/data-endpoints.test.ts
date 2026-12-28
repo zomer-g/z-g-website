@@ -135,13 +135,19 @@ const CHECKS: Check[] = [
 
 async function fetchJson(
   path: string,
-): Promise<{ status: number; ms: number; json: any; bodyText: string }> {
+): Promise<{ status: number; ms: number; json: any; bodyText: string; humanCheck: boolean }> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   const started = Date.now();
   try {
     const res = await fetch(`${BASE}${path}`, {
-      headers: { Accept: "application/json" },
+      // The headers a page of the site sends. Without them the data guard
+      // (src/lib/data-guard.ts) asks for the human check at once.
+      headers: {
+        Accept: "application/json",
+        "User-Agent": "Mozilla/5.0 (compatible; z-g-monitor)",
+        "Sec-Fetch-Site": "same-origin",
+      },
       signal: ctrl.signal,
     });
     const ms = Date.now() - started;
@@ -152,7 +158,7 @@ async function fetchJson(
     } catch {
       /* leave json null — reported below */
     }
-    return { status: res.status, ms, json, bodyText };
+    return { status: res.status, ms, json, bodyText, humanCheck: res.headers.has("x-human-check") };
   } catch (err) {
     const ms = Date.now() - started;
     const reason =
@@ -209,9 +215,15 @@ console.log(
 );
 
 for (const check of CHECKS) {
-  test(`${check.name}  →  ${check.path}`, async () => {
+  test(`${check.name}  →  ${check.path}`, async (t) => {
     const { result, attempts } = await fetchJsonWithRetry(check.path);
     const { status, ms, json, bodyText } = result;
+    // The guard is up (a scraping wave used up the open budget). That is not a
+    // broken data source, and this suite cannot pass the check: skip, do not fail.
+    if (result.humanCheck) {
+      t.skip("the data guard asked for a human check; data not verified");
+      return;
+    }
     const retryNote = attempts > 1 ? ` (after ${attempts} attempts)` : "";
 
     assert.equal(

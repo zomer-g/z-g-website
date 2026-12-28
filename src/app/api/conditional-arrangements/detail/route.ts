@@ -1,8 +1,12 @@
+import { guardData } from "@/lib/data-guard";
 import { NextRequest, NextResponse } from "next/server";
 import type { ArrangementSource } from "@/types/conditional-arrangement";
 import { getArrangementDescription } from "@/lib/conditional-arrangements-db";
 
 export async function GET(req: NextRequest) {
+  const guarded = await guardData(req, "arrangements-detail");
+  if (guarded) return guarded;
+
   const params = req.nextUrl.searchParams;
   const source = params.get("source");
   const rawId = params.get("id");

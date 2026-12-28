@@ -1,5 +1,6 @@
 "use client";
 
+import { humanFetch } from "@/lib/human-fetch";
 import { useState, useEffect, useCallback } from "react";
 import { Container } from "@/components/ui/container";
 import { Card, CardContent } from "@/components/ui/card";
@@ -74,7 +75,7 @@ export function RulingsClient() {
     setLoading(true);
     setError("");
     try {
-      const res = await fetch(`/api/rulings?category=${category}&limit=5`);
+      const res = await humanFetch(`/api/rulings?category=${category}&limit=5`);
       if (!res.ok) throw new Error("שגיאה בטעינת נתונים");
       const data = await res.json();
       setRulings(data.rulings || []);

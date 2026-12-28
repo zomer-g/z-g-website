@@ -1,3 +1,4 @@
+import { guardData } from "@/lib/data-guard";
 import { NextRequest, NextResponse } from "next/server";
 import {
   fetchUpstreamRulingsPage,
@@ -768,6 +769,8 @@ export async function GET(req: NextRequest) {
       windowMs: 60_000,
     });
     if (limited) return limited;
+    const guarded = await guardData(req);
+    if (guarded) return guarded;
 
     const { searchParams } = new URL(req.url);
     const category = searchParams.get("category") || "defamation";

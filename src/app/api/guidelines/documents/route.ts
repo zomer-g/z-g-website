@@ -1,3 +1,4 @@
+import { guardData } from "@/lib/data-guard";
 import { NextRequest, NextResponse } from "next/server";
 import type { Guideline, GuidelinesListResponse } from "@/types/guideline";
 import { getGuidelinesCorpus } from "@/lib/guidelines-corpus";
@@ -155,6 +156,8 @@ export async function GET(req: NextRequest) {
     windowMs: 60_000,
   });
   if (limited) return limited;
+  const guarded = await guardData(req);
+  if (guarded) return guarded;
 
   const apiKey = getGuidelinesApiKey();
   if (!apiKey) {

@@ -1,5 +1,6 @@
 "use client";
 
+import { humanFetch } from "@/lib/human-fetch";
 import { useState, useEffect, useCallback, useRef } from "react";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
@@ -488,7 +489,7 @@ export function SanegoriaDashboard({ disclaimerParagraphs = [] }: { disclaimerPa
 
   // Load filter options once
   useEffect(() => {
-    fetch("/api/sanegoria?filters=1")
+    humanFetch("/api/sanegoria?filters=1")
       .then(r => r.json())
       .then(setOptions)
       .catch(e => {
@@ -521,7 +522,7 @@ export function SanegoriaDashboard({ disclaimerParagraphs = [] }: { disclaimerPa
       if (f.sole && f.sole !== "all") params.set("sole", f.sole);
       if (f.offenses?.length) f.offenses.forEach((o: string) => params.append("offense", o));
 
-      const res = await fetch(`/api/sanegoria?${params}`, { signal: controller.signal });
+      const res = await humanFetch(`/api/sanegoria?${params}`, { signal: controller.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
       if (controller.signal.aborted) return;

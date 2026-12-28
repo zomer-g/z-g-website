@@ -1,5 +1,6 @@
 "use client";
 
+import { humanFetch } from "@/lib/human-fetch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -435,7 +436,7 @@ export function ComptrollerDashboard() {
           )}`;
         }
         if (cs) qs += `&sort=${encodeURIComponent(cs.key)}&dir=${cs.dir}`;
-        const res = await fetch(`/api/comptroller-reports/documents?${qs}`, {
+        const res = await humanFetch(`/api/comptroller-reports/documents?${qs}`, {
           signal: controller.signal,
         });
         if (!res.ok) {

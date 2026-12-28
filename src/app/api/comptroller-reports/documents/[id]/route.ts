@@ -1,3 +1,4 @@
+import { guardData } from "@/lib/data-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { fetchComptrollerById } from "@/lib/comptroller-upstream";
 import { UpstreamError } from "@/lib/rulings-upstream";
@@ -7,9 +8,12 @@ export const dynamic = "force-dynamic";
 // Single scope-13 report metadata for the detail page. PDF is served separately
 // via the shared /api/rulings/documents/[id]/file proxy.
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const guarded = await guardData(req, "comptroller-document");
+  if (guarded) return guarded;
+
   const { id: idStr } = await params;
   const id = Number(idStr);
   if (!Number.isInteger(id) || id <= 0) {

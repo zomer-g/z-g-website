@@ -1,3 +1,4 @@
+import { guardData } from "@/lib/data-guard";
 import { withStaleOnError } from "@/lib/stale-response";
 import { NextRequest, NextResponse } from "next/server";
 import { getPageContent } from "@/lib/content";
@@ -135,6 +136,8 @@ async function getFresh(req: NextRequest) {
     windowMs: 60_000,
   });
   if (limited) return limited;
+  const guarded = await guardData(req);
+  if (guarded) return guarded;
 
   const params = req.nextUrl.searchParams;
   const skip = clampInt(params.get("skip"), 0, 0);

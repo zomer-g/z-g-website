@@ -1,3 +1,4 @@
+import { guardData } from "@/lib/data-guard";
 import { NextRequest, NextResponse } from "next/server";
 import type {
   ClassActionDocument,
@@ -84,6 +85,8 @@ export async function GET(
   // minute.
   const limited = rateLimit(`class-action-case:${getClientIp(req)}`, { limit: 30, windowMs: 60_000 });
   if (limited) return limited;
+  const guarded = await guardData(req);
+  if (guarded) return guarded;
 
   // Next already decodes dynamic params; decoding again turned "%25E0" into a
   // URIError (500) and would mis-read any case number containing "%".

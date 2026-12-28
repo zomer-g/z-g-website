@@ -27,6 +27,7 @@ import { NextResponse } from "next/server";
 import { guardConfig, isRefusedClient, networksOf, type GuardConfig } from "@/lib/bot-guard";
 import { getClientIp, rateLimit } from "@/lib/rate-limit";
 import { isAdminViewer } from "@/lib/admin-viewer";
+import { HUMAN_CHECK_DONE_PATH } from "@/lib/human-check";
 
 const HOUR = 3_600_000;
 const SUMMARY_EVERY = 10 * 60_000;
@@ -117,8 +118,9 @@ export function checkFormToken(value: string | undefined, ip: string, now = Date
   return net === networkOf(ip) && Number(exp) > now;
 }
 
-/** Only our own file URLs may be returned to after the check. */
+/** Only our own file URLs, and the search overlay's end page, may be returned to after the check. */
 export function safeFilePath(path: string | null | undefined): string | null {
+  if (path === HUMAN_CHECK_DONE_PATH) return path;
   return path && /^\/api\/(rulings|guidelines|class-actions)\/documents\/\d{1,12}\/file(\?download=1)?$/.test(path)
     ? path
     : null;
@@ -231,7 +233,7 @@ export async function guardFile(req: Request): Promise<NextResponse | null> {
   return checkPage(req, next);
 }
 
-function cookieValue(req: Request, name: string): string | undefined {
+export function cookieValue(req: Request, name: string): string | undefined {
   for (const part of (req.headers.get("cookie") ?? "").split(";")) {
     const eq = part.indexOf("=");
     if (eq > 0 && part.slice(0, eq).trim() === name) return part.slice(eq + 1).trim();
@@ -313,14 +315,17 @@ export function checkPage(req: Request, next: string, failed = false): NextRespo
   // Set by src/proxy.ts; the page CSP allows only scripts that carry it.
   const raw = req.headers.get("x-nonce") ?? "";
   const nonce = /^[A-Za-z0-9+/=]+$/.test(raw) ? ` nonce="${raw}"` : "";
+  const search = next === HUMAN_CHECK_DONE_PATH;
   const site = keys?.site.replace(/[^\w.-]/g, "");
   return page(
-    `<h1>רגע לפני שהקובץ נפתח</h1>
-<p>${failed ? "הבדיקה לא הצליחה. אפשר לנסות שוב." : "יש כרגע עומס של הורדות אוטומטיות באתר, ולכן צריך אישור קצר. הוא תקף ל-12 שעות."}</p>
+    `<h1>${search ? "רגע לפני שממשיכים בחיפוש" : "רגע לפני שהקובץ נפתח"}</h1>
+<p>${failed ? "הבדיקה לא הצליחה. אפשר לנסות שוב." : search
+      ? "כדי למנוע איסוף אוטומטי של הנתונים צריך אישור קצר. הוא תקף ל-12 שעות."
+      : "יש כרגע עומס של הורדות אוטומטיות באתר, ולכן צריך אישור קצר. הוא תקף ל-12 שעות."}</p>
 <form method="post" action="/api/file-check"><input type="hidden" name="next" value="${next}">
 <input type="hidden" name="token" value="${issueFormToken(getClientIp(req))}">
 ${site ? `<div class="cf-turnstile" data-sitekey="${site}" data-callback="fileCheckDone"></div>` : ""}
-<button type="submit">פתיחת הקובץ</button></form>`,
+<button type="submit">${search ? "המשך" : "פתיחת הקובץ"}</button></form>`,
     403,
     site
       ? `<script${nonce}>function fileCheckDone(){document.forms[0].submit()}</script>

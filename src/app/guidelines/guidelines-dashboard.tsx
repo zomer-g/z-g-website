@@ -1,5 +1,6 @@
 "use client";
 
+import { humanFetch } from "@/lib/human-fetch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -537,7 +538,7 @@ export function GuidelinesDashboard() {
         const url = hasQuery
           ? `/api/guidelines/search?${qs}`
           : `/api/guidelines/documents?${qs}`;
-        const res = await fetch(url, { signal: controller.signal });
+        const res = await humanFetch(url, { signal: controller.signal });
 
         // 503 + warming means the corpus is still loading upstream after a
         // restart — not a failure. Keep the spinner up and retry rather than

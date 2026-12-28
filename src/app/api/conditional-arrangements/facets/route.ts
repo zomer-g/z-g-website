@@ -1,3 +1,4 @@
+import { guardData } from "@/lib/data-guard";
 import { NextResponse } from "next/server";
 import { getFacets, ensureData, SyncInProgressError } from "@/lib/conditional-arrangements-db";
 
@@ -11,7 +12,10 @@ import { getFacets, ensureData, SyncInProgressError } from "@/lib/conditional-ar
  * The client fetches this once on mount and reuses the values for all
  * filter interactions — dropdown options do not change mid-session.
  */
-export async function GET() {
+export async function GET(req: Request) {
+  const guarded = await guardData(req, "arrangements-facets");
+  if (guarded) return guarded;
+
   try {
     await ensureData();
   } catch (err) {

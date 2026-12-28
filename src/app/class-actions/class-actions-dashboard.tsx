@@ -1,5 +1,6 @@
 "use client";
 
+import { humanFetch } from "@/lib/human-fetch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -575,7 +576,7 @@ export function ClassActionsDashboard({
           qs = qs.replace(/(^|&)sort=[^&]*/, "");
           qs += `&sort=${encodeURIComponent(cs.key)}&dir=${cs.dir}`;
         }
-        const res = await fetch(`/api/class-actions/documents?${qs}`, {
+        const res = await humanFetch(`/api/class-actions/documents?${qs}`, {
           signal: controller.signal,
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);

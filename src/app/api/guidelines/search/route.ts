@@ -1,3 +1,4 @@
+import { guardData } from "@/lib/data-guard";
 import { NextRequest, NextResponse } from "next/server";
 import type { Guideline } from "@/types/guideline";
 import { UNFILTERED_KEY } from "@/lib/guidelines-cache";
@@ -99,6 +100,8 @@ export async function GET(req: NextRequest) {
     windowMs: 60_000,
   });
   if (limited) return limited;
+  const guarded = await guardData(req);
+  if (guarded) return guarded;
 
   const params = req.nextUrl.searchParams;
   const q = params.get("q")?.trim() ?? "";

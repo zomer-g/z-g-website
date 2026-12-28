@@ -1,5 +1,6 @@
 "use client";
 
+import { humanFetch } from "@/lib/human-fetch";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LegislationLink } from "@/types/content";
 import { LegislationMenu } from "@/components/ui/legislation-menu";
@@ -2009,7 +2010,7 @@ export function RulingsList({
           params.set("dir", sDir);
         }
         if (text) params.set("text", text);
-        const res = await fetch(`/api/rulings?${params.toString()}`, {
+        const res = await humanFetch(`/api/rulings?${params.toString()}`, {
           signal: controller.signal,
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -2076,7 +2077,7 @@ export function RulingsList({
   // the filter bar appears immediately, before the (possibly slow) results.
   useEffect(() => {
     let cancelled = false;
-    fetch(`/api/rulings?category=${encodeURIComponent(category)}&meta=1`)
+    humanFetch(`/api/rulings?category=${encodeURIComponent(category)}&meta=1`)
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => {
         if (cancelled) return;
