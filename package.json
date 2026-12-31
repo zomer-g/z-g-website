@@ -67,5 +67,13 @@
     "tailwindcss": "^4",
     "tsx": "^4.22.5",
     "typescript": "^5"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "effect": "^3.22.1"
+    },
+    "prisma": {
+      "mysql2": "^3.25.0"
+    }
   }
 }
