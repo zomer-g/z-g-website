@@ -825,10 +825,15 @@ async function list(req: NextRequest) {
 
     // Smaller first page (initialPageSize) until the user applies a filter.
     const hasUserFilters = !!searchParams.get("userFilters");
+    // A `limit` is set by list-limit.ts for a visitor who has not signed in,
+    // and wins over the short first page so they get all the open results.
+    const limit = Math.floor(Number(searchParams.get("limit")));
     const size =
-      !hasUserFilters && config.initialPageSize > 0
-        ? config.initialPageSize
-        : config.pageSize;
+      limit >= 1
+        ? Math.min(limit, config.pageSize)
+        : !hasUserFilters && config.initialPageSize > 0
+          ? config.initialPageSize
+          : config.pageSize;
 
     // ── Build the upstream filter ──
     // Base = admin customQuery, else synthesized from allowedDocTypes (so
