@@ -1,6 +1,7 @@
 "use client";
 
 import { humanFetch } from "@/lib/human-fetch";
+import { SignInNotice, openRangeText, useResultsHeldBack } from "@/components/sign-in-notice";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import type {
@@ -325,6 +326,8 @@ interface DashboardProps {
    *  When provided the dashboard renders immediately with no loading skeleton.
    *  On a filter URL the dashboard discards this and fetches the filtered set. */
   initialData?: ArrangementsResponse;
+  /** True when initialData was cut for a visitor who has not signed in. */
+  initialHeldBack?: boolean;
   /** Global facets (all districts + offenses) pre-fetched server-side.
    *  When provided the dropdowns are populated on first paint without a
    *  separate client-side /facets request. */
@@ -341,6 +344,7 @@ function isDefaultState(f: Filters, s: number, ord: SortOrder): boolean {
 
 export function ConditionalArrangementsDashboard({
   initialData,
+  initialHeldBack = false,
   initialFacets,
 }: DashboardProps) {
   const pathname = usePathname();
@@ -523,6 +527,7 @@ export function ConditionalArrangementsDashboard({
   };
 
   const total = data?.total ?? 0;
+  const heldBack = useResultsHeldBack(initialHeldBack);
   const pageStart = total === 0 ? 0 : skip + 1;
   const pageEnd = Math.min(skip + PAGE_SIZE, total);
   const canPrev = skip > 0;
@@ -688,7 +693,9 @@ export function ConditionalArrangementsDashboard({
             <span>
               {total === 0
                 ? "לא נמצאו הסדרים בתנאים שנבחרו"
-                : `מציג ${pageStart}–${pageEnd} מתוך ${total.toLocaleString("he-IL")} הסדרים`}
+                : heldBack
+                  ? openRangeText(total, "הסדרים")
+                  : `מציג ${pageStart}–${pageEnd} מתוך ${total.toLocaleString("he-IL")} הסדרים`}
             </span>
           )}
         </div>
@@ -719,7 +726,9 @@ export function ConditionalArrangementsDashboard({
       </div>
 
       {/* ── Pagination ── */}
-      {!loading && total > PAGE_SIZE ? (
+      {!loading && data && heldBack ? (
+        <SignInNotice />
+      ) : !loading && total > PAGE_SIZE ? (
         <div className="flex items-center justify-center gap-3 mt-8">
           <button
             type="button"

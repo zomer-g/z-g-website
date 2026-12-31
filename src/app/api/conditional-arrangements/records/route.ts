@@ -1,8 +1,9 @@
 import { guardData } from "@/lib/data-guard";
+import { withListLimit } from "@/lib/list-limit";
 import { NextRequest, NextResponse } from "next/server";
 import { ensureData, queryArrangements, SyncInProgressError } from "@/lib/conditional-arrangements-db";
 
-export async function GET(req: NextRequest) {
+async function list(req: NextRequest) {
   const guarded = await guardData(req, "arrangements-records");
   if (guarded) return guarded;
 
@@ -40,3 +41,5 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "שגיאה בשאילתת הנתונים" }, { status: 500 });
   }
 }
+
+export const GET = withListLimit(list);

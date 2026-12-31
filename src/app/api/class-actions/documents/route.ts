@@ -1,4 +1,5 @@
 import { guardData } from "@/lib/data-guard";
+import { withListLimit } from "@/lib/list-limit";
 import { NextRequest, NextResponse } from "next/server";
 import type {
   ClassActionDocument,
@@ -284,7 +285,7 @@ function sortCases(cases: ClassActionCase[], order: SortOrder): ClassActionCase[
   return arr;
 }
 
-export async function GET(req: NextRequest) {
+async function list(req: NextRequest) {
   // Every distinct filter combination is a fresh cache key, so varying the
   // params forces unbounded upstream query storms. Throttle per IP first.
   const { rateLimit, getClientIp } = await import("@/lib/rate-limit");
@@ -415,3 +416,5 @@ export async function GET(req: NextRequest) {
     },
   });
 }
+
+export const GET = withListLimit(list);

@@ -1,4 +1,23 @@
 import { HUMAN_CHECK_DONE_PATH, HUMAN_CHECK_HEADER, HUMAN_CHECK_PATH } from "@/lib/human-check";
+import { SIGN_IN_HEADER } from "@/lib/sign-in-limit";
+
+/* Whether the last listing answer was cut for a visitor who has not signed in
+   (list-limit.ts). Read through useResultsHeldBack in sign-in-notice.tsx. */
+let heldBack: boolean | undefined;
+const listeners = new Set<() => void>();
+export const getResultsHeldBack = () => heldBack;
+export function subscribeResultsHeldBack(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+function noteSignIn(res: Response): Response {
+  const mark = res.headers.get(SIGN_IN_HEADER);
+  if (mark && heldBack !== (mark === "more")) {
+    heldBack = mark === "more";
+    listeners.forEach((l) => l());
+  }
+  return res;
+}
 
 /**
  * fetch() for the public data routes. When the server asks for a check (see
@@ -8,10 +27,10 @@ import { HUMAN_CHECK_DONE_PATH, HUMAN_CHECK_HEADER, HUMAN_CHECK_PATH } from "@/l
  */
 export async function humanFetch(url: string, init?: RequestInit): Promise<Response> {
   const res = await fetch(url, init);
-  if (res.status !== 403 || !res.headers.get(HUMAN_CHECK_HEADER)) return res;
+  if (res.status !== 403 || !res.headers.get(HUMAN_CHECK_HEADER)) return noteSignIn(res);
   const passed = await askHuman();
   init?.signal?.throwIfAborted();
-  return passed ? fetch(url, init) : res;
+  return passed ? noteSignIn(await fetch(url, init)) : res;
 }
 
 /** One overlay at a time: requests that arrive meanwhile wait for the same one. */

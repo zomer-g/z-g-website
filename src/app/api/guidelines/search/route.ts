@@ -1,4 +1,5 @@
 import { guardData } from "@/lib/data-guard";
+import { withListLimit } from "@/lib/list-limit";
 import { NextRequest, NextResponse } from "next/server";
 import type { Guideline } from "@/types/guideline";
 import { UNFILTERED_KEY } from "@/lib/guidelines-cache";
@@ -91,7 +92,7 @@ function buildSnippet(text: string, queryTerms: string[], maxLen = 280): string 
   return (start > 0 ? "…" : "") + slice + (end < text.length ? "…" : "");
 }
 
-export async function GET(req: NextRequest) {
+async function list(req: NextRequest) {
   // Each unique query triggers a corpus scan + an OpenAI embedding call, so
   // throttle per IP before any of that work (and before the q check).
   const { rateLimit, getClientIp } = await import("@/lib/rate-limit");
@@ -308,3 +309,5 @@ export async function GET(req: NextRequest) {
     },
   );
 }
+
+export const GET = withListLimit(list);

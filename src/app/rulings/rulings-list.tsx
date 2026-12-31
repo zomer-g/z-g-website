@@ -1,6 +1,7 @@
 "use client";
 
 import { humanFetch } from "@/lib/human-fetch";
+import { SignInNotice, openRangeText, useResultsHeldBack } from "@/components/sign-in-notice";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LegislationLink } from "@/types/content";
 import { LegislationMenu } from "@/components/ui/legislation-menu";
@@ -2190,6 +2191,7 @@ export function RulingsList({
   const totalPages = Math.max(1, Math.ceil(total / size));
   const canPrev = page > 1;
   const canNext = page < totalPages;
+  const heldBack = useResultsHeldBack();
   const pageStart = total === 0 ? 0 : (page - 1) * size + 1;
   const pageEnd = Math.min(page * size, total);
 
@@ -2268,8 +2270,9 @@ export function RulingsList({
             <span>לא נמצאו פסקי דין</span>
           ) : (
             <span>
-              מציג פסקי דין {pageStart}–{pageEnd} מתוך{" "}
-              {total.toLocaleString("he-IL")}
+              {heldBack
+                ? openRangeText(total, "פסקי דין")
+                : `מציג פסקי דין ${pageStart}–${pageEnd} מתוך ${total.toLocaleString("he-IL")}`}
             </span>
           )}
           {/* Most LSD and much MDMA is never weighed, so a grams range answers
@@ -2361,7 +2364,9 @@ export function RulingsList({
       </div>
 
       {/* Pagination */}
-      {!loading && !error && totalPages > 1 ? (
+      {!loading && !error && data && heldBack ? (
+        <SignInNotice />
+      ) : !loading && !error && totalPages > 1 ? (
         <div className="flex items-center justify-center gap-3 mt-8">
           <button
             type="button"

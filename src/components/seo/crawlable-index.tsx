@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { HAS_TITLE_SQL, TITLE_VALUE_SQL } from "@/lib/tagit-title-sql";
 import { prisma } from "@/lib/prisma";
+import { OPEN_RESULTS } from "@/lib/sign-in-limit";
 import { getPageContent } from "@/lib/content";
 import { queryMirrorPage } from "@/lib/rulings-mirror";
 import type { FilterExpression } from "@/types/ruling-filter";
@@ -20,7 +21,9 @@ import type { DefamationRulingsPageContent } from "@/types/content";
  * upstream.
  */
 
-const LIMIT = 60;
+// No more than a visitor sees without signing in (list-limit.ts). Search
+// engines get every document from /sitemap-docs.
+const LIMIT = OPEN_RESULTS;
 
 type Props =
   | { kind: "guidelines" }
@@ -83,7 +86,7 @@ async function loadRulings(
   pageSlug?: string,
 ): Promise<Row[]> {
   // A page with a base query gets the SAME set it lists. No fallback to the
-  // unfiltered query here on purpose — sixty wrong links are worse than none.
+  // unfiltered query here on purpose — wrong links are worse than none.
   const filter = pageSlug ? await pageBaseFilter(pageSlug) : null;
   if (filter) {
     const { items } = await queryMirrorPage({
@@ -127,7 +130,7 @@ export async function CrawlableIndex(props: Props) {
   if (rows.length === 0) return null;
 
   // Collapsed by default. The links are the point — they are in the HTML
-  // either way, which is all a crawler needs — but sixty of them under a
+  // either way, which is all a crawler needs — but a long list under a
   // dashboard read as the page's main content and buried the results the
   // reader came for. A closed <details> keeps the links and gives the list
   // back its weight: a footnote, opened by whoever wants it. The native

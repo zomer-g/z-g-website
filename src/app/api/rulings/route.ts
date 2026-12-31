@@ -1,5 +1,6 @@
 import { upstreamErrorResponse } from "@/lib/upstream-error";
 import { guardData } from "@/lib/data-guard";
+import { withListLimit } from "@/lib/list-limit";
 import { NextRequest, NextResponse } from "next/server";
 import {
   fetchUpstreamRulingsPage,
@@ -760,7 +761,7 @@ function pageCacheSet(
   return entry;
 }
 
-export async function GET(req: NextRequest) {
+async function list(req: NextRequest) {
   try {
     // Every distinct filter combination is a fresh cache key, so varying the
     // params forces unbounded TAG-IT/DB query storms. Throttle per IP first.
@@ -1274,3 +1275,5 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "שגיאה בטעינת פסיקה" }, { status: 500 });
   }
 }
+
+export const GET = withListLimit(list);

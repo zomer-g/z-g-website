@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import PublicLayout from "@/components/layout/public-layout";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
@@ -6,6 +7,7 @@ import { Container } from "@/components/ui/container";
 import { ConditionalArrangementsDashboard } from "./conditional-arrangements-dashboard";
 import { getPageContent } from "@/lib/content";
 import { auth } from "@/lib/auth";
+import { cutToOpenResults, maySeeAllResults } from "@/lib/list-limit";
 import type { ConditionalArrangementsPageContent } from "@/types/content";
 import { EditableSection } from "@/components/admin/editable-section";
 import {
@@ -45,12 +47,19 @@ export default async function ConditionalArrangementsPage() {
   // and the dashboard handles the 503 retry loop itself.
   let initialData: ArrangementsResponse | undefined;
   let initialFacets: ArrangementsFacets | undefined;
+  let heldBack = false;
   try {
     await ensureData();
     [initialData, initialFacets] = await Promise.all([
       getCachedDefaultPage(),
       getFacets(),
     ]);
+    if (!(await maySeeAllResults({ headers: await headers() }))) {
+      // A copy: the original may be shared with other requests by the cache.
+      const open = { ...initialData };
+      heldBack = cutToOpenResults(open as unknown as Record<string, unknown>);
+      initialData = open;
+    }
   } catch (err) {
     if (!(err instanceof SyncInProgressError)) {
       console.error("conditional-arrangements page: SSR prefetch failed:", err);
@@ -87,6 +96,7 @@ export default async function ConditionalArrangementsPage() {
       <Container className="py-8">
         <ConditionalArrangementsDashboard
           initialData={initialData}
+          initialHeldBack={heldBack}
           initialFacets={initialFacets}
         />
       </Container>

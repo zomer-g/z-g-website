@@ -1,5 +1,6 @@
 import { upstreamErrorResponse } from "@/lib/upstream-error";
 import { guardData } from "@/lib/data-guard";
+import { withListLimit } from "@/lib/list-limit";
 import { withStaleOnError } from "@/lib/stale-response";
 import { NextRequest, NextResponse } from "next/server";
 import { getPageContent } from "@/lib/content";
@@ -237,4 +238,4 @@ async function getFresh(req: NextRequest) {
 }
 
 // Serve the last good page for the same query when TAG-IT is down.
-export const GET = withStaleOnError("comptroller-documents", getFresh);
+export const GET = withListLimit(withStaleOnError("comptroller-documents", getFresh));

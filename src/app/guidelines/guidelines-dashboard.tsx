@@ -1,6 +1,7 @@
 "use client";
 
 import { humanFetch } from "@/lib/human-fetch";
+import { SignInNotice, openRangeText, useResultsHeldBack } from "@/components/sign-in-notice";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -635,6 +636,7 @@ export function GuidelinesDashboard() {
   const facetSources: SourceFacet[] = data?.facets?.sources ?? [];
 
   const total = data?.total ?? 0;
+  const heldBack = useResultsHeldBack();
   const pageStart = total === 0 ? 0 : skip + 1;
   const pageEnd = Math.min(skip + PAGE_SIZE, total);
   const canPrev = skip > 0;
@@ -899,7 +901,9 @@ export function GuidelinesDashboard() {
             <span>
               {total === 0
                 ? "לא נמצאו הנחיות התואמות את הסינון"
-                : `מציג הנחיות ${pageStart}–${pageEnd} מתוך ${total}`}
+                : heldBack
+                  ? openRangeText(total, "הנחיות")
+                  : `מציג הנחיות ${pageStart}–${pageEnd} מתוך ${total}`}
             </span>
           )}
         </div>
@@ -948,7 +952,9 @@ export function GuidelinesDashboard() {
       </div>
 
       {/* Pagination */}
-      {!loading && total > PAGE_SIZE ? (
+      {!loading && data && heldBack ? (
+        <SignInNotice />
+      ) : !loading && total > PAGE_SIZE ? (
         <div className="flex items-center justify-center gap-3 mt-8">
           <button
             type="button"
