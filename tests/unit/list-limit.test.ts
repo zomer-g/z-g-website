@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest, NextResponse } from "next/server";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
-import { withListLimit } from "@/lib/list-limit";
+import { openPart, withListLimit } from "@/lib/list-limit";
 import { isSignedInVisitor } from "@/lib/xhost-identity";
 import { SIGN_IN_HEADER } from "@/lib/sign-in-limit";
 
@@ -76,4 +76,10 @@ test("only a genuine, current sign-in to this site counts", async () => {
   assert.equal(await isSignedInVisitor(await token({ exp: 1_700_000_000 }), keys), false, "expired");
   const none = `${Buffer.from('{"alg":"none"}').toString("base64url")}.${(await token()).split(".")[1]}.`;
   assert.equal(await isSignedInVisitor(none, keys), false, "unsigned");
+});
+
+test("MCP and API lists: 10 without a sign-in, all with one, and `more` says which", () => {
+  assert.deepEqual(openPart(rows, false), { items: rows.slice(0, 10), total: 24, more: true });
+  assert.deepEqual(openPart(rows, true), { items: rows, total: 24, more: false });
+  assert.deepEqual(openPart([1, 2], false), { items: [1, 2], total: 2, more: false });
 });

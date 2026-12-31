@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { CONTENT_TYPES, getContent, listContent, searchContent } from "@/lib/site-content-mcp";
 import { getClientIp, humanPaceLimit } from "@/lib/rate-limit";
+import { maySeeAllResults, openPart } from "@/lib/list-limit";
 
 /**
  * Public, read-only REST view of everything published on the site — the same
@@ -12,6 +13,10 @@ import { getClientIp, humanPaceLimit } from "@/lib/rate-limit";
  *   GET /api/v1/content?category=<tag>       — by category / tag
  *   GET /api/v1/content?q=<query>&limit=10   — full-text search
  *   GET /api/v1/content?id=blog:<slug>       — one item in full, as Markdown
+ *
+ * A list or a search gives at most 10 items without a sign-in, as on the
+ * site's own pages (list-limit.ts): `total` is the full number and `more`
+ * says that items were held back.
  */
 
 export const dynamic = "force-dynamic";
@@ -21,6 +26,9 @@ const CORS = {
   "Access-Control-Allow-Methods": "GET, OPTIONS",
   "Cache-Control": "public, max-age=60",
 };
+
+// Depends on who asks, so no shared copy.
+const LIST_HEADERS = { ...CORS, "Cache-Control": "private, no-store" };
 
 export function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: CORS });
@@ -53,15 +61,20 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(item, { headers: CORS });
     }
 
+    const seeAll = await maySeeAllResults(req);
     const q = param("q");
     if (q) {
       const limit = Math.min(25, Math.max(1, Number(sp.get("limit")) || 10));
-      const results = await searchContent(q, { type, limit });
-      return NextResponse.json({ query: q, count: results.length, results }, { headers: CORS });
+      const { items, total, more } = openPart(await searchContent(q, { type }), seeAll);
+      const results = items.slice(0, limit);
+      return NextResponse.json({ query: q, count: results.length, total, more, results }, { headers: LIST_HEADERS });
     }
 
-    const items = await listContent(type, param("category"));
-    return NextResponse.json({ types: CONTENT_TYPES, count: items.length, items }, { headers: CORS });
+    const { items, total, more } = openPart(await listContent(type, param("category")), seeAll);
+    return NextResponse.json(
+      { types: CONTENT_TYPES, count: items.length, total, more, items },
+      { headers: LIST_HEADERS },
+    );
   } catch (err) {
     console.error("GET /api/v1/content error:", err);
     return NextResponse.json({ error: "server error" }, { status: 500, headers: CORS });

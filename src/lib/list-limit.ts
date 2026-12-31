@@ -8,6 +8,9 @@
  * may show. The true `total` stays. data-guard.ts still runs inside the
  * handler, for signed-in visitors too.
  *
+ * The open read interfaces (/api/mcp/site, /api/v1/content, /api/v1/updates)
+ * list the site's own content rather than a database, and use openPart below.
+ *
  * LIST_SIGN_IN = off turns this off without a new build.
  */
 import { NextRequest, NextResponse } from "next/server";
@@ -32,6 +35,12 @@ export function cutToOpenResults(body: Record<string, unknown>): boolean {
     if (Array.isArray(list)) body[key] = list.slice(0, OPEN_RESULTS);
   }
   return Number(body.total) > OPEN_RESULTS;
+}
+
+/** The part of a list the caller may see, how many there are, and whether some were held back. */
+export function openPart<T>(list: T[], seeAll: boolean): { items: T[]; total: number; more: boolean } {
+  const items = seeAll ? list : list.slice(0, OPEN_RESULTS);
+  return { items, total: list.length, more: items.length < list.length };
 }
 
 /** The same search, from its start. */

@@ -11,7 +11,9 @@ import {
   type ContentDocument,
 } from "@/lib/site-content-mcp";
 import { getSiteUpdates } from "@/lib/site-updates";
-import { FEED_URL, UPDATE_TYPES, changeKind, parseLimit, parseSince, parseTypes } from "@/lib/site-updates-format";
+import { maySeeAllResults, openPart } from "@/lib/list-limit";
+import { OPEN_RESULTS } from "@/lib/sign-in-limit";
+import { FEED_URL, MAX_LIMIT, UPDATE_TYPES, changeKind, parseLimit, parseSince, parseTypes } from "@/lib/site-updates-format";
 
 // MCP server for everything a visitor can read on z-g.co.il: articles,
 // הפליליסט blog posts (with their attachments and case files), practice
@@ -21,6 +23,10 @@ import { FEED_URL, UPDATE_TYPES, changeKind, parseLimit, parseSince, parseTypes 
 // The content is public, so unlike the invite-only FOI guide server there is
 // no OAuth here: every method is open, with a per-IP rate limit. Usage is
 // still logged to mcp_usage, under the email "public".
+//
+// The lists give at most OPEN_RESULTS items, as the site's own pages do for a
+// visitor who has not signed in (list-limit.ts). An MCP client has no way to
+// sign in here, so it narrows the search instead.
 //
 // Spec: https://modelcontextprotocol.io/docs/specs
 
@@ -74,6 +80,8 @@ const TYPE_HELP =
     .join(", ") +
   ".";
 
+const LIMIT_HELP = `רשימה מחזירה עד ${OPEN_RESULTS} פריטים; more=true פירושו שיש עוד, ואז יש לצמצם את החיפוש.`;
+
 const READ_ONLY = { readOnlyHint: true, openWorldHint: false } as const;
 
 const TOOLS = [
@@ -82,7 +90,7 @@ const TOOLS = [
     description:
       "רשימת התכנים שפורסמו באתר של עו\"ד גיא זומר (z-g.co.il): מאמרים משפטיים, פוסטים בבלוג \"הפליליסט\", " +
       "תחומי עיסוק, מיזמים וכלים, ערכי מילון, הופעות בתקשורת ועמודי האתר. לכל פריט: id, כותרת, קישור, תקציר, " +
-      "ומספר המסמכים המצורפים (פסקי דין, מכתבים, דוחות). סננו לפי type כדי לקבל סוג אחד.",
+      "ומספר המסמכים המצורפים (פסקי דין, מכתבים, דוחות). סננו לפי type כדי לקבל סוג אחד. " + LIMIT_HELP,
     inputSchema: {
       type: "object",
       properties: {
@@ -102,7 +110,7 @@ const TOOLS = [
       properties: {
         query: { type: "string", description: "שאילתה בעברית." },
         type: { type: "string", enum: TYPE_ENUM, description: "הגבלה לסוג תוכן אחד. לא חובה." },
-        limit: { type: "number", description: "מספר תוצאות מרבי (1-25, ברירת מחדל 10)." },
+        limit: { type: "number", description: "מספר תוצאות מרבי (1-10, ברירת מחדל 10)." },
       },
       required: ["query"],
     },
@@ -133,7 +141,7 @@ const TOOLS = [
     name: "site_documents",
     description:
       "רשימת המסמכים המצורפים לתוכני האתר: פסקי דין, החלטות, מכתבים ודוחות, שמתארחים באתר או מקושרים כ-PDF. " +
-      "בלי id — כל המסמכים, ולכל מסמך באילו פריטים הוא מופיע. עם id — המסמכים של פריט אחד.",
+      "בלי id — מסמכים מכל התכנים, ולכל מסמך באילו פריטים הוא מופיע. עם id — כל המסמכים של פריט אחד. " + LIMIT_HELP,
     inputSchema: {
       type: "object",
       properties: {
@@ -168,7 +176,8 @@ const TOOLS = [
       "מסמכים שנוספו לתיקי מקרה (מכתבים, פסיקה, חקיקה), ערכי מילון והופעות בתקשורת. " +
       "עם since מוחזרים רק פריטים שפורסמו או נערכו מאז, וכל פריט מסומן new או updated. " +
       "כדי לעקוב לאורך זמן, שמרו את checked_at מהתשובה והעבירו אותו כ-since בפעם הבאה. " +
-      "לקריאת פריט מלא העבירו את ה-url שלו ל-site_get; למסמך (type=document) — ל-document_get_text.",
+      "לקריאת פריט מלא העבירו את ה-url שלו ל-site_get; למסמך (type=document) — ל-document_get_text. " +
+      LIMIT_HELP,
     inputSchema: {
       type: "object",
       properties: {
@@ -182,7 +191,7 @@ const TOOLS = [
           description:
             "הגבלה לסוגים: " + Object.entries(UPDATE_TYPES).map(([k, v]) => `${k} (${v})`).join(", ") + ". לא חובה.",
         },
-        limit: { type: "number", description: "מספר פריטים מרבי (1-200, ברירת מחדל 50)." },
+        limit: { type: "number", description: "מספר פריטים מרבי (1-10, ברירת מחדל 10)." },
       },
     },
     annotations: READ_ONLY,
@@ -216,13 +225,24 @@ const docLine = (d: ContentDocument) =>
   (!d.hosted ? " · מקור חיצוני" : "") +
   (!d.available ? " · **הוסתר, אין גישה**" : "");
 
-async function callTool(name: string, args: Record<string, unknown>) {
+/** The heading count, and a line for the model when items were held back. */
+const countText = (shown: number, total: number) => (shown < total ? `${shown} מתוך ${total}` : `${total}`);
+const moreLines = (more: boolean) =>
+  more
+    ? [
+        "",
+        `מוצגים ${OPEN_RESULTS} הפריטים הראשונים בלבד. אין עמוד הבא: צמצמו עם site_search, type או category, ` +
+          "או הפנו את המשתמש לאתר.",
+      ]
+    : [];
+
+async function callTool(name: string, args: Record<string, unknown>, seeAll: boolean) {
   switch (name) {
     case "site_list": {
-      const items = await listContent(str(args.type), str(args.category));
+      const { items, total, more } = openPart(await listContent(str(args.type), str(args.category)), seeAll);
       await logUsage(name, [str(args.type), str(args.category)].filter(Boolean).join(" ") || null, items.length);
       const md = [
-        `# תוכן שפורסם באתר z-g.co.il (${items.length})`,
+        `# תוכן שפורסם באתר z-g.co.il (${countText(items.length, total)})`,
         "",
         ...items.map(
           (a) =>
@@ -232,20 +252,20 @@ async function callTool(name: string, args: Record<string, unknown>) {
             (a.excerpt ? `\n  ${a.excerpt.slice(0, 240)}` : "") +
             `\n  ${a.url}`,
         ),
+        ...moreLines(more),
       ].join("\n");
-      return result(md, { items });
+      return result(md, { total, more, items });
     }
 
     case "site_search": {
       const query = str(args.query);
       if (!query) return errorResult("Missing required field: query");
-      const hits = await searchContent(query, {
-        type: str(args.type),
-        limit: typeof args.limit === "number" ? args.limit : 10,
-      });
+      const limit = typeof args.limit === "number" && args.limit >= 1 ? Math.min(25, Math.floor(args.limit)) : 10;
+      const { items, total, more } = openPart(await searchContent(query, { type: str(args.type) }), seeAll);
+      const hits = items.slice(0, limit);
       await logUsage(name, query, hits.length);
       const md = [
-        `# תוצאות חיפוש: "${query}" (${hits.length})`,
+        `# תוצאות חיפוש: "${query}" (${countText(hits.length, total)})`,
         ...(hits.length === 0 ? ["", "לא נמצאו תוצאות. נסו ניסוח אחר, או site_list לרשימה המלאה."] : []),
         ...hits.map(
           (h, i) =>
@@ -254,8 +274,9 @@ async function callTool(name: string, args: Record<string, unknown>) {
               ? `\n\nמסמכים מצורפים תואמים:\n${h.matchedDocuments.map((d) => `- ${d.title} (${d.url})`).join("\n")}`
               : ""),
         ),
+        ...moreLines(more),
       ].join("\n");
-      return result(md, { query, results: hits });
+      return result(md, { query, total, more, results: hits });
     }
 
     case "site_get": {
@@ -286,16 +307,18 @@ async function callTool(name: string, args: Record<string, unknown>) {
 
     case "site_documents": {
       const id = str(args.id);
-      const documents = await listDocuments(id, str(args.type));
+      // One item's documents are all on its open page; the full list is a listing.
+      const { items: documents, total, more } = openPart(await listDocuments(id, str(args.type)), seeAll || !!id);
       await logUsage(name, id ?? null, documents.length);
       const md = [
-        `# מסמכים מצורפים${id ? ` ל-${id}` : " לתוכני האתר"} (${documents.length})`,
+        `# מסמכים מצורפים${id ? ` ל-${id}` : " לתוכני האתר"} (${countText(documents.length, total)})`,
         "",
         ...documents.map(
           (d) => docLine(d) + `\n  מופיע ב: ${d.appearsIn.map((a) => a.title).join("; ")}`,
         ),
+        ...moreLines(more),
       ].join("\n");
-      return result(md, { documents });
+      return result(md, { total, more, documents });
     }
 
     case "document_get_text": {
@@ -337,7 +360,9 @@ async function callTool(name: string, args: Record<string, unknown>) {
       if (types && "error" in types) return errorResult(types.error);
       const since = parseSince(str(args.since));
       if (since && "error" in since) return errorResult(since.error);
-      const { items, asOf } = await getSiteUpdates({ types, since, limit: parseLimit(args.limit) });
+      const { items: found, asOf } = await getSiteUpdates({ types, since, limit: MAX_LIMIT });
+      const items = openPart(found, seeAll).items.slice(0, parseLimit(args.limit));
+      const more = items.length < found.length;
       await logUsage(name, [since?.toISOString(), types?.join(",")].filter(Boolean).join(" ") || null, items.length);
       const withKind = items.map((u) => ({ ...u, change: changeKind(u, since) }));
       const md = [
@@ -354,8 +379,9 @@ async function callTool(name: string, args: Record<string, unknown>) {
             `\n  ${u.url}` +
             (u.parentUrl ? `\n  מתוך: ${u.parentUrl}` : ""),
         ),
+        ...(more ? ["", "יש עוד עדכונים. צמצמו עם since או types."] : []),
       ].join("\n");
-      return result(md, { checked_at: asOf.toISOString(), since: since?.toISOString() ?? null, items: withKind });
+      return result(md, { checked_at: asOf.toISOString(), since: since?.toISOString() ?? null, more, items: withKind });
     }
 
     default:
@@ -365,7 +391,7 @@ async function callTool(name: string, args: Record<string, unknown>) {
 
 /* ─── JSON-RPC dispatch ─── */
 
-async function handleRpc(req: JsonRpcRequest): Promise<JsonRpcResponse | null> {
+async function handleRpc(req: JsonRpcRequest, seeAll: boolean): Promise<JsonRpcResponse | null> {
   switch (req.method) {
     case "initialize": {
       const asked = (req.params as { protocolVersion?: string } | undefined)?.protocolVersion;
@@ -398,7 +424,7 @@ async function handleRpc(req: JsonRpcRequest): Promise<JsonRpcResponse | null> {
     case "tools/call": {
       const params = (req.params ?? {}) as { name?: string; arguments?: unknown };
       try {
-        const res = await callTool(String(params.name ?? ""), (params.arguments ?? {}) as Record<string, unknown>);
+        const res = await callTool(String(params.name ?? ""), (params.arguments ?? {}) as Record<string, unknown>, seeAll);
         if (!res) return rpcError(req.id, -32602, `Unknown tool: ${params.name}`);
         return rpcOk(req.id, res);
       } catch (err) {
@@ -445,13 +471,14 @@ export async function POST(req: NextRequest) {
       return paced;
     }
   }
+  const seeAll = toolCalls > 0 && (await maySeeAllResults(req));
   const responses: JsonRpcResponse[] = [];
   for (const r of requests) {
     if (!r || r.jsonrpc !== "2.0" || typeof r.method !== "string") {
       responses.push(rpcError(null, -32600, "Invalid Request"));
       continue;
     }
-    const res = await handleRpc(r);
+    const res = await handleRpc(r, seeAll);
     if (res) responses.push(res);
   }
   if (responses.length === 0) return new NextResponse(null, { status: 202, headers: CORS });

@@ -95,7 +95,7 @@ const P = ({ children }: { children: ReactNode }) => (
 
 const MCP_TOOLS: [string, string][] = [
   ["site_list", "רשימת התכנים שפורסמו, לפי סוג או קטגוריה."],
-  ["site_search", "חיפוש טקסט חופשי בכל התכנים (עד 25 תוצאות)."],
+  ["site_search", "חיפוש טקסט חופשי בכל התכנים (עד 10 תוצאות)."],
   ["site_get", "פריט אחד במלואו, כ-Markdown, עם רשימת המסמכים המצורפים אליו."],
   ["site_documents", "המסמכים המצורפים לתכנים: פסקי דין, החלטות, מכתבים ודוחות, ובאילו פריטים כל אחד מופיע."],
   ["document_get_text", "הטקסט של מסמך PDF מצורף, לפי עמודים. מסמך סרוק מסומן scanned=true."],
@@ -149,9 +149,10 @@ export default function DevelopersPage() {
               </P>
               <P>
                 השרת וה-API נועדו לאדם שעובד עם עוזר AI, לא לאיסוף שיטתי של תכני האתר. לכן הקצב מוגבל לכל
-                כתובת IP, במשותף ל-MCP ול-<C>/api/v1/content</C>: עד 20 קריאות בדקה, 150 בשעה ו-400 ביממה.
+                כתובת IP, במשותף ל-MCP, ל-<C>/api/v1/content</C> ול-<C>/api/v1/updates</C>: עד 20 קריאות בדקה, 150 בשעה ו-400 ביממה.
                 כל קריאה לכלי נספרת בנפרד, גם בתוך batch (עד 5 בבקשה). מעבר לזה התשובה היא 429 עם
-                Retry-After. לגישה רחבה יותר למאגרים, פנו אלינו.
+                Retry-After. רשימה או חיפוש מחזירים עד 10 פריטים, כמו באתר למי שלא נכנס; <C>more: true</C>{" "}
+                אומר שיש עוד, ואז כדאי לצמצם את החיפוש. לגישה רחבה יותר למאגרים, פנו אלינו.
               </P>
               <Table head={["כלי", "מה הוא מחזיר"]} rows={MCP_TOOLS.map(([n, d]) => [<C key={n}>{n}</C>, d])} />
               <P>דוגמה, בלי לקוח MCP:</P>
@@ -171,10 +172,10 @@ export default function DevelopersPage() {
               <Table
                 head={["פרמטר", "משמעות"]}
                 rows={[
-                  [<C key="n">(ללא)</C>, "אינדקס של כל הפריטים"],
+                  [<C key="n">(ללא)</C>, "10 הפריטים הראשונים, ומספר הפריטים הכולל ב-total"],
                   [<C key="t">type</C>, `סוג אחד: ${Object.keys(CONTENT_TYPES).join(", ")}`],
                   [<C key="c">category</C>, "סינון לפי קטגוריה או תגית"],
-                  [<C key="q">q, limit</C>, "חיפוש טקסט חופשי (עד 25 תוצאות)"],
+                  [<C key="q">q, limit</C>, "חיפוש טקסט חופשי (עד 10 תוצאות)"],
                   [<C key="i">id</C>, "פריט אחד במלואו כ-Markdown, למשל blog:<slug> או הכתובת שלו"],
                 ]}
               />
@@ -191,14 +192,14 @@ export default function DevelopersPage() {
                 rows={[
                   [<C key="s">since</C>, "תאריך ISO; רק מה שפורסם או נערך מאז"],
                   [<C key="t">type</C>, `סוגים מופרדים בפסיק: ${Object.keys(UPDATE_TYPES).join(", ")}`],
-                  [<C key="l">limit</C>, "ברירת מחדל 50, עד 200"],
+                  [<C key="l">limit</C>, "עד 10"],
                 ]}
               />
               <h3 className="text-lg font-semibold text-foreground">
                 <C>GET /feed.xml</C>
               </h3>
               <P>
-                אותו זרם כ-RSS, לקוראי פידים. אפשר לסנן: <C>/feed.xml?type=article,blog</C>.
+                אותו זרם כ-RSS, לקוראי פידים: 10 הפריטים האחרונים. אפשר לסנן: <C>/feed.xml?type=article,blog</C>.
               </P>
               <Code>{`curl -s '${SITE}/api/v1/updates?since=2026-10-01&type=blog,document'`}</Code>
             </Section>

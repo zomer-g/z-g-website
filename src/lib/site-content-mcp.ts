@@ -699,10 +699,8 @@ export interface SearchHit extends ContentSummary {
   matchedDocuments: { title: string; url: string }[];
 }
 
-export async function searchContent(
-  query: string,
-  opts: { type?: string; limit?: number } = {},
-): Promise<SearchHit[]> {
+/** Every match, best first. The callers cut the list to what the visitor may see. */
+export async function searchContent(query: string, opts: { type?: string } = {}): Promise<SearchHit[]> {
   const q = normalize(query);
   const phrases = [...q.matchAll(/"([^"]+)"/g)].map((m) => m[1].trim()).filter(Boolean);
   const terms = q
@@ -759,9 +757,7 @@ export async function searchContent(
       .map((d) => ({ title: d.title, url: d.url }));
     hits.push({ ...summary(a), score: Math.round(score * 10) / 10, snippet, matchedDocuments });
   }
-  return hits
-    .sort((x, y) => y.score - x.score)
-    .slice(0, Math.max(1, Math.min(opts.limit ?? 10, 25)));
+  return hits.sort((x, y) => y.score - x.score);
 }
 
 /* ─── Documents ─── */
